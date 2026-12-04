@@ -1,10 +1,10 @@
 // Dark-mode tokens from the validated reference palette (dataviz skill, dark column).
 export const C = {
-  surface: '#191919',
+  surface: '#14161c',
   plane: '#0b0b0b',
   ink: '#efefef',
   muted: '#9c9c9c',
-  grid: '#303030',
+  grid: '#252830',
   axis: '#474747',
   neutral: '#383838',
   // categorical slots, fixed order
@@ -51,10 +51,11 @@ export const baseAxis = {
 }
 
 export const tooltipBase = {
-  backgroundColor: '#222222',
-  borderColor: 'rgba(255,255,255,0.12)',
-  textStyle: { color: C.ink, fontSize: 12 },
-  extraCssText: 'border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.5);',
+  backgroundColor: 'rgba(24,27,35,0.96)',
+  borderColor: 'rgba(255,255,255,0.10)',
+  padding: [8, 12],
+  textStyle: { color: C.ink, fontSize: 12, fontFamily: 'Inter, system-ui, sans-serif' },
+  extraCssText: 'border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.55);backdrop-filter:blur(6px);line-height:1.55;',
 }
 
 export const legendBase = { textStyle: { color: C.muted, fontSize: 11 }, itemWidth: 12, itemHeight: 8, top: 0, right: 0 }

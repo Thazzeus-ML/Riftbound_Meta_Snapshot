@@ -21,7 +21,7 @@ export function Chart({ option, height = 320, onClick, dimmed = false }: { optio
   }, [])
 
   useEffect(() => {
-    inst.current?.setOption({ animationDuration: 250, textStyle: { fontFamily: 'system-ui, -apple-system, Segoe UI, sans-serif' }, ...option } as echarts.EChartsOption, { notMerge: true })
+    inst.current?.setOption({ animationDuration: 250, textStyle: { fontFamily: 'Inter, system-ui, -apple-system, Segoe UI, sans-serif' }, ...option } as echarts.EChartsOption, { notMerge: true })
   }, [option])
 
   return <div ref={el} style={{ height, opacity: dimmed ? 0.55 : 1, transition: 'opacity .15s' }} className="w-full" />

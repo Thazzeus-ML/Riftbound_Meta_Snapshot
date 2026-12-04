@@ -3,7 +3,7 @@ import { useApi } from '../api/client'
 import type { AuditResp, CardRow, DomainLeader, ExplorerResp, Meta } from '../api/types'
 import { Chart } from '../components/Chart'
 import { DataTable, type Column } from '../components/DataTable'
-import { BannedBadge, DomainDots, Empty, ErrorBox, Loading, Panel, Segmented, Stat, Tabs, TierBadge } from '../components/ui'
+import { BannedBadge, DomainDots, Empty, ErrorBox, LegendAvatar, Loading, Panel, Segmented, Stat, Tabs, TierBadge } from '../components/ui'
 import { groupedBars } from '../lib/charts'
 import { esc, num, pct, pct100, xm } from '../lib/format'
 import { useFilters } from '../lib/filters'
@@ -45,7 +45,8 @@ export function Explorer({ meta }: { meta: Meta }) {
   return (
     <div className="space-y-4">
       <div className="panel flex flex-wrap items-end gap-4">
-        <label className="flex flex-col gap-1"><span className="label">Legend</span>
+        {legend && <LegendAvatar legend={legend} domains={meta.legends.find((l) => l.legend === legend)?.domains} size={44} />}
+        <label className="flex flex-col gap-1.5"><span className="label">Legend</span>
           <select className="ctl w-72" value={legend ?? ''} onChange={(e) => setLegend(e.target.value || undefined)}>
             <option value="">Whole field (all legends)</option>
             {legends.map((l) => <option key={l.legend} value={l.legend}>{l.legend} ({l.decks})</option>)}
@@ -53,16 +54,16 @@ export function Explorer({ meta }: { meta: Meta }) {
         </label>
         <div className="flex flex-col gap-1"><span className="label">Domain</span>
           <div className="flex flex-wrap gap-1">
-            <button className={`rounded-full border px-2 py-0.5 text-xs ${!domain ? 'border-accent/60 bg-accent/20' : 'border-white/10 text-muted'}`} onClick={() => setDomain(undefined)}>All</button>
+            <button className={`chip ${!domain ? 'chip-on' : 'chip-off'}`} onClick={() => setDomain(undefined)}>All</button>
             {meta.domains.map((d) => (
               <button key={d} onClick={() => setDomain(domain === d ? undefined : d)}
-                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${domain === d ? 'border-accent/60 bg-accent/20 text-ink' : 'border-white/10 text-muted hover:text-ink'}`}>
+                className={`chip ${domain === d ? 'chip-on' : 'chip-off'}`}>
                 <span className="h-2 w-2 rounded-full" style={{ background: DOMAIN_COLORS[d] }} />{d}
               </button>
             ))}
           </div>
         </div>
-        {legend && <button className="btn" onClick={() => go({ tab: 'decks', legend })}>Open {legend.split(',')[0]} decklists →</button>}
+        {legend && <button className="btn-primary" onClick={() => go({ tab: 'decks', legend })}>Open {legend.split(',')[0]} decklists →</button>}
       </div>
       <Tabs value={sub} onChange={setSub} tabs={[
         { id: 'curve', label: 'Energy curve & composition' }, { id: 'conv', label: 'Normalized conversion' },

@@ -3,7 +3,7 @@ import { useApi } from '../api/client'
 import type { ShiftResp, ShiftRow, Top8Mode } from '../api/types'
 import { Chart } from '../components/Chart'
 import { DataTable, type Column } from '../components/DataTable'
-import { DomainDots, ErrorBox, Loading, Panel, Segmented, Stat } from '../components/ui'
+import { DomainDots, ErrorBox, LegendName, Loading, Panel, Segmented, Stat } from '../components/ui'
 import { esc, pct, shortLegend, signed, xm } from '../lib/format'
 import { useFilters } from '../lib/filters'
 import { C, baseAxis, legendBase, tooltipBase } from '../lib/theme'
@@ -52,7 +52,7 @@ export function Shift() {
   if (error) return <ErrorBox error={error} />
   if (isLoading || !data) return <Loading what="era comparison" />
   const cols: Column<ShiftRow>[] = [
-    { key: 'legend', label: 'Legend', render: (r) => <span className="font-medium">{r.legend}{!r.reliable && <span className="ml-1 text-warn" title="Below min decks in one window">⚠</span>}</span> },
+    { key: 'legend', label: 'Legend', render: (r) => <span className="inline-flex items-center gap-1"><LegendName legend={r.legend} domains={r.domains} />{!r.reliable && <span className="ml-1 text-warn" title="Below min decks in one window">⚠</span>}</span> },
     { key: 'domains', label: 'Domains', value: (r) => r.domains.join('/'), render: (r) => <DomainDots domains={r.domains} /> },
     { key: 'pre_decks', label: 'Pre decks', align: 'right' },
     { key: 'post_decks', label: 'Post decks', align: 'right' },
