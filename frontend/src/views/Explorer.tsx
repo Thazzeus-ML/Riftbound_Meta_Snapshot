@@ -7,6 +7,7 @@ import { BannedBadge, DomainDots, Empty, ErrorBox, LegendAvatar, Loading, Panel,
 import { groupedBars } from '../lib/charts'
 import { esc, num, pct, pct100, xm } from '../lib/format'
 import { useFilters } from '../lib/filters'
+import { TypeFilter, useTypeFiltered } from '../components/TypeFilter'
 import { C, DOMAIN_COLORS, baseAxis, tierColor, tooltipBase } from '../lib/theme'
 
 export function cardColumns(opts: { zone?: boolean; banned: boolean }): Column<CardRow>[] {
@@ -108,7 +109,8 @@ function Curve({ data, dimmed, curveZones, setCurveZones }: { data: ExplorerResp
 function Conversion({ data, dimmed }: { data: ExplorerResp; dimmed: boolean }) {
   const { filters, go } = useFilters()
   const [zone, setZone] = useState<'all' | 'main' | 'sideboard' | 'battlefield'>('all')
-  const rows = data.cards.filter((c) => zone === 'all' || c.zone === zone)
+  const zoneRows = useMemo(() => data.cards.filter((c) => zone === 'all' || c.zone === zone), [data, zone])
+  const rows = useTypeFiltered(zoneRows)
   const scatter = useMemo(() => ({
     grid: { left: 50, right: 90, top: 20, bottom: 40 },
     tooltip: { ...tooltipBase, trigger: 'item', formatter: (p: { data: { r: CardRow } }) => { const r = p.data.r; return `<b>${esc(r.card)}</b> <span style="color:#9c9c9c">(${esc(r.zone)})</span><br/>Conv. <b>${xm(r.conv_x)}</b> · ${esc(r.tier)}<br/>Inclusion ${pct100(r.inclusion_pct)} · ${r.decks_playing} decks · ${r.top8_decks} Top-8<br/>Match WR ${pct100(r.match_wr_pct)} · avg ${num(r.avg_qty, 2)} copies` } },
@@ -126,6 +128,7 @@ function Conversion({ data, dimmed }: { data: ExplorerResp; dimmed: boolean }) {
     <div className="space-y-4">
       <Panel title="Normalized Top-8 conversion" sub={`conv_x = card Top-8 rate / ${data.baseline.label} (${pct(data.baseline.rate)}). Strong ≥ 1.20x, Average 0.80–1.19x, Weak < 0.80x. Click a point to see matching decklists.`}
         right={<Segmented value={zone} onChange={setZone} options={[{ value: 'all', label: 'All zones' }, { value: 'main', label: 'Main' }, { value: 'sideboard', label: 'Sideboard' }, { value: 'battlefield', label: 'Battlefield' }]} />}>
+        <div className="mb-3"><TypeFilter rows={zoneRows} /></div>
         <div className="mb-2 flex gap-4 text-xs">
           {(['Strong', 'Average', 'Weak'] as const).map((t) => <span key={t} className="inline-flex items-center gap-1"><TierBadge tier={t} /><span className="num text-muted">{counts[t]}</span></span>)}
         </div>
@@ -145,9 +148,12 @@ function Leaders({ domain }: { domain?: string }) {
   const { filters, go } = useFilters()
   const [n, setN] = useState(5)
   const { data, error, isLoading } = useApi<DomainLeader[]>('domain-leaders', filters, { per_domain: n })
+  const { cardTypes } = useFilters()
+  const typeFilter = (xs: DomainLeader[]) => (cardTypes.length ? xs.filter((r) => cardTypes.includes(r.card_type ?? 'Unknown')) : xs)
   if (error) return <ErrorBox error={error} />
   if (isLoading || !data) return <Loading />
-  const rows = data.filter((r) => !domain || r.domain_label.split('/').includes(domain))
+  const domRows = data.filter((r) => !domain || r.domain_label.split('/').includes(domain))
+  const rows = typeFilter(domRows)
   const cols: Column<DomainLeader>[] = [
     { key: 'domain_label', label: 'Domain', render: (r) => <DomainDots domains={r.domain_label} /> },
     { key: 'rank_in_domain', label: '#', align: 'right' },
@@ -162,7 +168,7 @@ function Leaders({ domain }: { domain?: string }) {
   ]
   return (
     <Panel title="Top cards per domain" sub="Same method as top_domain_cards_set5_postban.csv, recomputed for the active filters (field baseline)."
-      right={<label className="text-xs text-muted">Per domain <select className="ctl ml-1" value={n} onChange={(e) => setN(Number(e.target.value))}>{[3, 5, 10, 20].map((x) => <option key={x}>{x}</option>)}</select></label>}>
+      right={<div className="flex flex-wrap items-center gap-4"><TypeFilter rows={domRows} /><label className="text-xs text-muted">Per domain <select className="ctl ml-1" value={n} onChange={(e) => setN(Number(e.target.value))}>{[3, 5, 10, 20].map((x) => <option key={x}>{x}</option>)}</select></label></div>}>
       <DataTable rows={rows} columns={cols} rowKey={(r) => `${r.domain_label}|${r.card}|${r.zone}`} initialSort={{ key: 'domain_label' }} search={(r) => `${r.card} ${r.domain_label}`} pageSize={50}
         onRowClick={(r) => go({ tab: 'decks', card: r.card })} />
     </Panel>

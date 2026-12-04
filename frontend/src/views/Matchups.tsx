@@ -9,7 +9,7 @@ import { useFilters } from '../lib/filters'
 import { C, baseAxis, divColor, tooltipBase } from '../lib/theme'
 
 export function Matchups() {
-  const { filters } = useFilters()
+  const { filters, go } = useFilters()
   const [topN, setTopN] = useState(16)
   const [minLegendGames, setMinLegendGames] = useState(30)
   const [sel, setSel] = useState<{ a: string; b: string } | null>(null)
@@ -118,7 +118,10 @@ export function Matchups() {
                     </div>
                     {mirror && <div className="mt-2 text-xs text-muted">Mirror view: {sel.b} wins {pct(mirror.wr)} ({record(mirror.wins, mirror.losses, mirror.draws)})</div>}
                     {sumA && <div className="mt-1 text-xs text-muted">{sel.a} overall vs field shown: {pct(sumA.wr)} over {sumA.games} games ({pct(sumA.lo)}–{pct(sumA.hi)})</div>}
-                    <button className="btn mt-2 text-xs" onClick={() => setSel({ a: sel.b, b: sel.a })}>Swap perspective</button>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button className="btn text-xs" onClick={() => setSel({ a: sel.b, b: sel.a })}>Swap perspective</button>
+                      <button className="btn-primary text-xs" onClick={() => go({ tab: 'guide', legend: sel.a, opponent: sel.b })}>Open matchup guide →</button>
+                    </div>
                   </div>
                   {spread && (
                     <div>

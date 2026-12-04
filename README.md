@@ -72,9 +72,11 @@ The ban list and card-name aliases are in `backend/app/config.py` (`BANNED_CARDS
 | **Global filter bar** | Format / ban window (Post-Ban, Pre-Ban, All Set 5, Custom date range + format tags) · min decks per legend/card · min games per matchup cell · Top-8 definition (`made_top_cut == 1` or `… OR final_rank ≤ 8`) · Nov 23 bans Include / Flag / Exclude · canonical card-name toggle · card lookup that shows raw → canonical mapping and jumps to matching decklists. |
 | **Meta overview** | Meta share, match WR with 95% Wilson interval, legend table (Top-8 rate, conv_x, tier). |
 | **Matchup matrix** | N×N heatmap (row WR vs column, diverging scale, grey = below min games). Clicking a cell shows the head-to-head record, n, Wilson CI, the mirror view, and the row legend's full matchup spread with CIs. |
+| **Matchup guide** | Pick your legend and an opponent (or click **Open matchup guide** on any matrix cell). Shows the head-to-head WR with Wilson CI and a confidence level, every opponent's WR for your legend, a **suggested starting battlefield** (with what the opponent usually registers), a ranked **sideboard plan** (Bring in / Flex / Leave out, with the reason), main-deck cards to side out, and a deck-shape comparison. |
 | **Nash & bootstrap** | Symmetric zero-sum LP (`scipy.optimize.linprog`, HiGHS dual simplex) over the active matrix. Toggle legends in/out, change min games / legends / resamples, re-seed; it re-solves live. Bootstrap = binomial resampling of every matchup cell → mean share, std dev, 5th–95th percentile whiskers, % of resamples in equilibrium, meta share overlay, and Overplayed / Underplayed / High-stability flags. ★ marks your watchlist legends. |
 | **Pre vs Post-Ban** | Side-by-side share bars, diverging Δ meta share (pp) and Δ conv_x charts, full table. Has its own Top-8 fallback toggle. |
 | **Legend & card explorer** | Legend selector + domain filter (Fury, Calm, Mind, Body, Chaos, Order, Colorless). Energy curve (0–7+, Top-8 vs Non-Top-8 avg copies), zone breakdown, card-type breakdown, conversion scatter + table (Strong ≥ 1.20x, Average 0.80–1.19x, Weak < 0.80x), domain leaders (reproduces `top_domain_cards_set5_postban.csv`), and the **Data audit** tab (catalog match rates, aliased names, unmatched cards, coverage by era). |
+| **Card type filter** | Unit / Spell / Gear / Battlefield chips on every card table (conversion, domain leaders, sideboard tech, staples, matchup sideboard). The choice carries across tabs. |
 | **Sideboard & staples** | Top-8 sideboard tech (Top-8 inclusion %, avg copies, distinct legends, top legends) and the cross-domain staple finder (min legends, conv_x ≥ 1.15x or inclusion ≥ X%). |
 | **Decklists** | Filter by legend, contained card, Top-8, legality, player/event; record summary; click a row for the full list grouped by zone with banned cards flagged and "scraped as" names shown. |
 
@@ -89,6 +91,16 @@ Every chart has hover tooltips; bars, points, rows and cells are clickable and c
 * **Nash:** payoff `P[i,j] − 0.5`; cells with fewer games than the slider are treated as 50%. Bootstrap shares below 0.1% count as "not in equilibrium".
 * **Eras:** a tournament's `format_tag` wins when it starts with "Set 5"; otherwise it's bucketed by date using the two dates above.
 * **Card names:** `"Name - Title"` → `"Name, Title"`, curly quotes/dashes/accents folded, printing tags like `(Metal)` and `- Starter` dropped; then exact → alias → unique-suffix match (`"Yi, Honed"` → `"Master Yi, Honed"`).
+
+### How the matchup guide scores cards
+
+There is no game-level record of which sideboard card or battlefield was used against which opponent (`matches` is empty), so the guide uses a transparent proxy instead of a measured per-matchup result:
+
+* **Rules-text roles** (`backend/app/roles.py`): each card's dotgg rules text is tagged once (gear removal, counter / spell tax, protection, sweeper, unit removal, big-unit removal, hand disruption, or a Decree-style card that only hits one domain).
+* **Opponent profile:** the opponent legend's main decks are pooled into a deck shape (unit / spell / gear share, share of ≤2-Might and 5+-Might units, Champion units, Ambush and Hidden cards, average cost), compared with the field average.
+* **Sideboard fit** = 0.5 + 0.2 × (opponent feature − field mean) ÷ field std, clipped to 0.05–0.95. Domain-locked cards score 1 if the opponent has that domain, 0 if not. **Score** = 55% fit + 30% how often your legend's players run it + 15% win-rate lift (lists with vs without, shrunk toward 0).
+* **Battlefield fit** compares your deck shape with the opponent's for whatever the battlefield rewards (both players use it). **Score** = 50% fit + 30% pick rate + 20% lift. The top row is the suggested Game 1 pick.
+* Lift is computed across all opponents (about 6 games per deck), so treat it as a tie-breaker. The guide shows a High / Medium / Low confidence level from head-to-head games and decklist counts.
 
 ## Things to know about the current export
 

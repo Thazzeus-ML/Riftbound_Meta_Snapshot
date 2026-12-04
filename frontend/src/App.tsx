@@ -2,11 +2,12 @@ import { useQuery } from '@tanstack/react-query'
 import { getJSON, STATIC_MODE } from './api/client'
 import type { Meta } from './api/types'
 import { CardLookup, FilterBar } from './components/FilterBar'
-import { IconCards, IconGrid, IconList, IconOverview, IconScale, IconShift, IconSpark } from './components/icons'
+import { IconCards, IconGrid, IconList, IconOverview, IconScale, IconShift, IconSpark, IconSwords } from './components/icons'
 import { ErrorBox, Loading, registerLegendDomains, Tabs } from './components/ui'
 import { useFilters } from './lib/filters'
 import { Decks } from './views/Decks'
 import { Explorer } from './views/Explorer'
+import { Guide } from './views/Guide'
 import { Matchups } from './views/Matchups'
 import { Nash } from './views/Nash'
 import { Overview } from './views/Overview'
@@ -16,6 +17,7 @@ import { Tech } from './views/Tech'
 const TABS = [
   { id: 'overview', label: 'Meta overview', icon: <IconOverview /> },
   { id: 'matchups', label: 'Matchup matrix', icon: <IconGrid /> },
+  { id: 'guide', label: 'Matchup guide', icon: <IconSwords /> },
   { id: 'nash', label: 'Nash & bootstrap', icon: <IconScale /> },
   { id: 'shift', label: 'Pre vs Post-Ban', icon: <IconShift /> },
   { id: 'explorer', label: 'Legend & card explorer', icon: <IconCards /> },
@@ -75,6 +77,7 @@ export default function App() {
       <main className="mt-2" key={nav.tab}>
         {nav.tab === 'overview' && <Overview />}
         {nav.tab === 'matchups' && <Matchups />}
+        {nav.tab === 'guide' && <Guide />}
         {nav.tab === 'nash' && <Nash />}
         {nav.tab === 'shift' && <Shift />}
         {nav.tab === 'explorer' && <Explorer meta={m} />}

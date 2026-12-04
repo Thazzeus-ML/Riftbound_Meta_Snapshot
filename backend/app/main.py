@@ -123,6 +123,11 @@ def staples(
     return analytics.staples(get_store(), f, min_legends, min_conv, min_inclusion)
 
 
+@app.get("/api/matchup-guide")
+def matchup_guide(f: Filters = Depends(filters_dep), legend: str | None = None, opponent: str | None = None):
+    return analytics.matchup_guide(get_store(), f, legend, opponent)
+
+
 @app.get("/api/decks")
 def decks(
     f: Filters = Depends(filters_dep),

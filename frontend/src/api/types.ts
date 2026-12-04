@@ -113,3 +113,23 @@ export interface DeckDetail {
   wins: number; losses: number; draws: number; is_top8: boolean; legality: string; banned_cards: string[]; public_path: string | null
   domains: string[]; zones: Record<string, DeckCard[]>
 }
+
+export interface GuideOpponent { legend: string; wins: number; losses: number; draws: number; n: number; wr: number | null; lo: number | null; hi: number | null; low_sample: boolean; share: number | null; lists: number; domains: string[] }
+export interface GuideSideboardRow {
+  card: string; card_type: string | null; domain_label: string | null; energy_cost: number | null; decks: number; usage_pct: number; avg_qty: number
+  lift_pp: number | null; fit: number; score: number; roles: string[]; why: string; is_banned: boolean; verdict: 'Bring in' | 'Flex' | 'Leave out'
+}
+export interface GuideBattlefieldRow { card: string; decks: number; pick_pct: number; lift_pp: number | null; fit: number; score: number; why: string; is_banned: boolean; verdict: 'Favors you' | 'Neutral' | 'Favors them' }
+export interface GuideResp {
+  legend: string | null; opponent: string | null; error?: string
+  legends: { legend: string; lists: number }[]; opponents: GuideOpponent[]; sources: string[]
+  matchup: { wins: number; losses: number; draws: number; n: number; wr: number | null; lo: number | null; hi: number | null; low_sample: boolean }
+  domains: { legend: string[]; opponent: string[] }
+  lists: { legend: number; opponent: number; min_card_decks: number }
+  profile: { feature: string; label: string; legend: number; opponent: number; field: number }[]
+  sideboard: GuideSideboardRow[]
+  cuts: { card: string; decks: number; usage_pct: number; avg_qty: number; why: string; is_banned: boolean; card_type?: string | null }[]
+  battlefields: GuideBattlefieldRow[]
+  opponent_battlefields: { card: string; pick_pct: number | null; decks: number }[]
+  confidence: 'High' | 'Medium' | 'Low'
+}

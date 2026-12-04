@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from . import config
+from . import config, roles
 from .data import DataStore
 from .filters import Filters, filter_deck_cards, filter_decks
 from .nash import bootstrap, build_matrix, solve_nash
@@ -438,3 +438,215 @@ def deck_detail(store: DataStore, deck_id: int, f: Filters) -> dict | None:
             "wins": int(r["wins"]), "losses": int(r["losses"]), "draws": int(r["draws"]), "is_top8": bool(r[f.top8_col]),
             "legality": r["legality"], "banned_cards": list(r["banned_cards"]), "public_path": r["public_path"],
             "domains": list(r["legend_domains"]), "zones": zones}
+
+
+# ---------------------------------------------------------------------------- matchup guide
+def _short(legend: str) -> str:
+    return legend.split(",")[0].strip()
+
+
+def _pct(v: float) -> str:
+    return f"{int(np.floor(v * 100 + 0.5))}%"
+
+
+def _fmt_feat(feat: str, v: float) -> str:
+    return f"{np.floor(v * 10 + 0.5) / 10:.1f}" if feat == "avg_cost" else _pct(v)
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return float(min(hi, max(lo, v)))
+
+
+def _profile(rows: pd.DataFrame) -> dict:
+    """Deck-shape features pooled over a legend's main decks (copies weighted)."""
+    r = rows[rows["zone"].isin(["main", "chosen_champion"]) & rows["card_type"].isin(["Unit", "Spell", "Gear"])]
+    q = r["quantity"].astype(float)
+    tot = q.sum()
+    units = r["card_type"] == "Unit"
+    uq = q[units].sum()
+    known = units & r["might"].notna()
+    kq = q[known].sum()
+    costed = r["energy_cost"].notna()
+    flag = lambda name: q[r["flags"].map(lambda fl: name in fl)].sum()  # noqa: E731
+    share = lambda num, den: float(num / den) if den else 0.0  # noqa: E731
+    return {
+        "unit_share": share(uq, tot), "spell_share": share(q[r["card_type"] == "Spell"].sum(), tot),
+        "gear_share": share(q[r["card_type"] == "Gear"].sum(), tot),
+        "permanent_share": share(q[r["card_type"] != "Spell"].sum(), tot),
+        "small_unit_share": share(q[known & (r["might"] <= 2)].sum(), kq),
+        "mighty_share": share(q[known & (r["might"] >= 5)].sum(), kq),
+        "champion_share": share(q[units & r["champion"]].sum(), uq),
+        "ambush_share": share(flag("ambush"), tot), "hidden_share": share(flag("hidden"), tot),
+        "avg_cost": share((r["energy_cost"][costed] * q[costed]).sum(), q[costed].sum()),
+    }
+
+
+def _record_lift(records: pd.DataFrame, with_ids: set) -> tuple[float | None, float]:
+    """Match-win-rate difference between decks with and without a card, shrunk toward 0."""
+    has = records.index.isin(with_ids)
+    def wr(sub):
+        g = sub["wins"].sum() + sub["losses"].sum() + sub["draws"].sum()
+        return ((sub["wins"].sum() + 0.5 * sub["draws"].sum()) / g, g) if g else (None, 0)
+    a, ga = wr(records[has])
+    b, _ = wr(records[~has])
+    if a is None or b is None:
+        return None, 0.5
+    lift = a - b
+    shrunk = lift * ga / (ga + 100)
+    return float(lift), 0.5 + _clamp(shrunk / 0.08, -0.5, 0.5)
+
+
+def matchup_guide(store: DataStore, f: Filters, legend: str | None, opponent: str | None) -> dict:
+    decks = filter_decks(store, f)
+    lists = decks[decks["has_list"]]
+    counts = lists["legend_name"].value_counts()
+    counts = counts.sort_index().sort_values(ascending=False, kind="stable")
+    legends = [{"legend": l, "lists": int(n)} for l, n in counts.items()]
+    cells, sources = _matchup_cells(store, f)
+    if not legend or legend not in counts.index:
+        legend = counts.index[0] if len(counts) else None
+    if legend is None:
+        return {"legend": None, "opponent": None, "legends": [], "opponents": [], "error": "No decklists match the current filters."}
+
+    share = decks["legend_name"].value_counts(normalize=True)
+    opps = []
+    for (a, b), (w, l, dr) in cells.items():
+        if a != legend:
+            continue
+        n = w + l + dr
+        p, lo, hi = wilson(w + 0.5 * dr, n)
+        opps.append({"legend": b, "wins": int(w), "losses": int(l), "draws": int(dr), "n": int(n), "wr": clean(p), "lo": clean(lo),
+                     "hi": clean(hi), "low_sample": bool(n < f.min_games), "share": clean(float(share.get(b, 0.0))),
+                     "lists": int(counts.get(b, 0)), "domains": store.legend_domains(b)})
+    opps.sort(key=lambda r: (-r["n"], r["legend"]))
+    if not opponent or opponent == legend or opponent not in counts.index:
+        with_lists = [o["legend"] for o in opps if o["lists"] > 0]
+        opponent = with_lists[0] if with_lists else next((l for l in counts.index if l != legend), None)
+    if opponent is None:
+        return {"legend": legend, "opponent": None, "legends": legends, "opponents": opps, "error": "Need a second legend with decklists."}
+
+    meta = store.catalog[["key", "card_type", "domain_label", "domains", "energy_cost", "might", "champion", "roles", "flags", "bf_rules"]]
+    dc = filter_deck_cards(store, lists, f).merge(meta, on="key", how="left")
+    dc["flags"] = dc["flags"].map(lambda v: v if isinstance(v, list) else [])
+    dc["roles"] = dc["roles"].map(lambda v: v if isinstance(v, list) else [])
+    dc["bf_rules"] = dc["bf_rules"].map(lambda v: v if isinstance(v, list) else [])
+    dc["champion"] = dc["champion"].fillna(False).astype(bool)
+    dc["legend"] = dc["deck_id"].map(lists.set_index("deck_id")["legend_name"])
+    if f.banned == "exclude":
+        dc = dc[~dc["is_banned"]]
+
+    eligible = [l for l, n in counts.items() if n >= f.min_decks]
+    profiles = {l: _profile(dc[dc["legend"] == l]) for l in sorted(set(eligible) | {legend, opponent})}
+    feats = roles.PROFILE_FEATURES
+    pool = [profiles[l] for l in sorted(eligible)] or [profiles[legend], profiles[opponent]]
+    fmean = {k: float(np.mean([p[k] for p in pool])) for k in feats}
+    fsd = {k: float(np.std([p[k] for p in pool])) for k in feats}
+    z = lambda k, v: (v / fsd[k]) if fsd[k] > 1e-9 else 0.0  # noqa: E731
+    A, B = profiles[legend], profiles[opponent]
+    b_doms = store.legend_domains(opponent)
+    ob = _short(opponent)
+
+    a_lists = lists[lists["legend_name"] == legend].set_index("deck_id")
+    n_a = len(a_lists)
+    min_dk = max(2, int(np.ceil(0.05 * n_a)))
+    a_dc = dc[dc["legend"] == legend]
+
+    def card_rows(zone: str) -> pd.DataFrame:
+        z_ = a_dc[a_dc["zone"] == zone]
+        if z_.empty:
+            return pd.DataFrame()
+        g = z_.groupby("card").agg(decks=("deck_id", "nunique"), avg_qty=("quantity", "mean"), key=("key", "first"),
+                                   is_banned=("is_banned", "max"), card_type=("card_type", "first"), domain_label=("domain_label", "first"),
+                                   energy_cost=("energy_cost", "first"), roles=("roles", "first"), bf_rules=("bf_rules", "first")).reset_index()
+        g = g[g["decks"] >= min_dk]
+        ids = z_.groupby("card")["deck_id"].agg(set)
+        lifts = [_record_lift(a_lists, ids[c]) for c in g["card"]]
+        g["lift"] = [x[0] for x in lifts]
+        g["perf"] = [x[1] for x in lifts]
+        g["usage"] = g["decks"] / n_a
+        return g
+
+    def role_fit(r: str) -> tuple[float, str]:
+        if r.startswith("dom:"):
+            d = r[4:]
+            return (1.0, f"Only hits {d} cards, and {ob} is {d}") if d in b_doms else (0.0, f"Only hits {d} cards, and {ob} has no {d}")
+        m = roles.ROLE_META[r]
+        k = m["feature"]
+        if not k:
+            return 0.5, m["why"].format(opp=ob)
+        fit = _clamp(0.5 + 0.2 * z(k, B[k] - fmean[k]), 0.05, 0.95)
+        return fit, m["why"].format(opp=ob, pct=_fmt_feat(k, B[k]), avg=_fmt_feat(k, fmean[k]))
+
+    def role_label(r: str) -> str:
+        return f"{r[4:]} hate" if r.startswith("dom:") else roles.ROLE_META[r]["label"]
+
+    sb_rows = []
+    g = card_rows("sideboard")
+    if len(g):
+        top_usage = g["usage"].max()
+        for r in g.itertuples(index=False):
+            rl = list(r.roles)
+            dom = [x for x in rl if x.startswith("dom:")]
+            scored = [role_fit(x) for x in (dom or rl)]
+            if scored:
+                fit, why = max(scored, key=lambda t: t[0])
+            else:
+                fit, why = 0.5, f"No matchup-specific text; ranked on how often {_short(legend)} players run it"
+            score = 0.55 * fit + 0.30 * (r.usage / top_usage) + 0.15 * r.perf
+            sb_rows.append({"card": r.card, "card_type": r.card_type, "domain_label": r.domain_label, "energy_cost": clean(r.energy_cost),
+                            "decks": int(r.decks), "usage_pct": clean(r.usage * 100), "avg_qty": clean(r.avg_qty),
+                            "lift_pp": clean(r.lift * 100) if r.lift is not None else None, "fit": clean(fit), "score": clean(score),
+                            "roles": [role_label(x) for x in rl], "why": why, "is_banned": bool(r.is_banned),
+                            "verdict": "Bring in" if fit >= 0.6 else ("Leave out" if fit <= 0.2 else "Flex")})
+    sb_rows.sort(key=lambda r: (-r["score"], r["card"]))
+
+    cuts = []
+    g = card_rows("main")
+    if len(g):
+        for r in g.itertuples(index=False):
+            dom = [x[4:] for x in r.roles if x.startswith("dom:")]
+            if dom and not any(d in b_doms for d in dom):
+                cuts.append({"card": r.card, "card_type": r.card_type, "decks": int(r.decks), "usage_pct": clean(r.usage * 100), "avg_qty": clean(r.avg_qty),
+                             "why": f"Only hits {'/'.join(dom)} cards, and {ob} has none", "is_banned": bool(r.is_banned)})
+    cuts.sort(key=lambda r: (-r["decks"], r["card"]))
+
+    bf_rows = []
+    g = card_rows("battlefield")
+    if len(g):
+        top_usage = g["usage"].max()
+        for r in g.itertuples(index=False):
+            parts = [(w * z(feat, A[feat] - B[feat]), feat, why) for feat, w, why in r.bf_rules]
+            total = sum(p[0] for p in parts)
+            fit = _clamp(0.5 + 0.15 * total, 0.05, 0.95)
+            if parts:
+                _, feat, why = max(parts, key=lambda p: abs(p[0]))
+                why = f"{why} ({roles.FEATURE_LABELS[feat]}: you {_fmt_feat(feat, A[feat])}, {ob} {_fmt_feat(feat, B[feat])})"
+            else:
+                why = "No matchup-dependent text; ranked on pick rate and results"
+            score = 0.5 * fit + 0.3 * (r.usage / top_usage) + 0.2 * r.perf
+            bf_rows.append({"card": r.card, "decks": int(r.decks), "pick_pct": clean(r.usage * 100),
+                            "lift_pp": clean(r.lift * 100) if r.lift is not None else None, "fit": clean(fit), "score": clean(score),
+                            "why": why, "is_banned": bool(r.is_banned),
+                            "verdict": "Favors you" if fit >= 0.6 else ("Favors them" if fit <= 0.4 else "Neutral")})
+    bf_rows.sort(key=lambda r: (-r["score"], r["card"]))
+
+    b_lists = lists[lists["legend_name"] == opponent]
+    b_bf = dc[(dc["legend"] == opponent) & (dc["zone"] == "battlefield")].groupby("card")["deck_id"].nunique()
+    b_bf = b_bf.sort_index().sort_values(ascending=False, kind="stable").head(5)
+    opp_bf = [{"card": c, "pick_pct": clean(n / len(b_lists) * 100) if len(b_lists) else None, "decks": int(n)} for c, n in b_bf.items()]
+
+    w, l, dr = cells.get((legend, opponent), (0, 0, 0))
+    n = w + l + dr
+    p, lo, hi = wilson(w + 0.5 * dr, n)
+    level = "High" if n >= 100 and n_a >= 40 and len(b_lists) >= 40 else ("Medium" if n >= 30 and n_a >= 15 and len(b_lists) >= 15 else "Low")
+    return {
+        "legend": legend, "opponent": opponent, "legends": legends, "opponents": opps, "sources": sources,
+        "matchup": {"wins": int(w), "losses": int(l), "draws": int(dr), "n": int(n), "wr": clean(p), "lo": clean(lo), "hi": clean(hi),
+                    "low_sample": bool(n < f.min_games)},
+        "domains": {"legend": store.legend_domains(legend), "opponent": b_doms},
+        "lists": {"legend": int(n_a), "opponent": int(len(b_lists)), "min_card_decks": int(min_dk)},
+        "profile": [{"feature": k, "label": roles.FEATURE_LABELS[k], "legend": clean(A[k]), "opponent": clean(B[k]),
+                     "field": clean(fmean[k])} for k in feats],
+        "sideboard": sb_rows, "cuts": cuts, "battlefields": bf_rows, "opponent_battlefields": opp_bf,
+        "confidence": level,
+    }
