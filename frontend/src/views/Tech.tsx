@@ -6,6 +6,7 @@ import { DataTable, type Column } from '../components/DataTable'
 import { BannedBadge, DomainDots, Empty, ErrorBox, Loading, Panel, Slider, Tabs, TierBadge } from '../components/ui'
 import { esc, num, pct100, shortLegend, xm } from '../lib/format'
 import { useFilters } from '../lib/filters'
+import { TypeFilter, useTypeFiltered } from '../components/TypeFilter'
 import { C, baseAxis, tierColor, tooltipBase } from '../lib/theme'
 
 const legendList = (ls: { legend: string; decks: number }[]) => ls.map((l) => `${shortLegend(l.legend)} (${l.decks})`).join(', ')
@@ -23,7 +24,9 @@ export function Tech() {
 function Sideboard() {
   const { filters, go } = useFilters()
   const { data, error, isLoading, isFetching } = useApi<SideboardResp>('sideboard', filters)
-  const top = useMemo(() => [...(data?.cards ?? [])].sort((a, b) => b.top8_inclusion_pct - a.top8_inclusion_pct).slice(0, 20).reverse(), [data])
+  const all = useMemo(() => data?.cards ?? [], [data])
+  const cards = useTypeFiltered(all)
+  const top = useMemo(() => [...cards].sort((a, b) => b.top8_inclusion_pct - a.top8_inclusion_pct).slice(0, 20).reverse(), [cards])
   const opt = useMemo(() => ({
     grid: { left: 150, right: 50, top: 10, bottom: 28 },
     tooltip: { ...tooltipBase, trigger: 'item', formatter: (p: { dataIndex: number }) => { const r = top[p.dataIndex]; return r ? `<b>${esc(r.card)}</b><br/>In <b>${pct100(r.top8_inclusion_pct)}</b> of Top-8 sideboards (${r.top8_decks})<br/>Avg ${num(r.avg_copies, 2)} copies · ${r.legends} legends<br/>${esc(legendList(r.top_legends))}<br/>Field conv ${xm(r.conv_x)}` : '' } },
@@ -49,14 +52,17 @@ function Sideboard() {
     { key: 'tier', label: 'Tier', value: (r) => r.conv_x, render: (r) => <TierBadge tier={r.tier} /> },
   ]
   return (
+    <div className="space-y-4">
+    <div className="panel py-3"><TypeFilter rows={all} label="Card type" /></div>
     <div className="grid gap-4 xl:grid-cols-[420px_minmax(0,1fr)]">
       <Panel title="Most common Top-8 sideboard cards" sub={`Share of ${data.top8_decks} Top-8 lists running the card in the sideboard`}>
         <Chart option={opt} height={560} dimmed={isFetching} onClick={(p) => go({ tab: 'decks', card: top[p.dataIndex]?.card })} />
       </Panel>
       <Panel title="Sideboard tech table" sub={`Cards in ≥ ${filters.min_decks} sideboards across the field. Click a row for decklists.`}>
-        <DataTable rows={data.cards} columns={cols} rowKey={(r) => r.card} initialSort={{ key: 'top8_inclusion_pct', desc: true }}
+        <DataTable rows={cards} columns={cols} rowKey={(r) => r.card} initialSort={{ key: 'top8_inclusion_pct', desc: true }}
           search={(r) => `${r.card} ${r.domain_label} ${r.top_legends.map((l) => l.legend).join(' ')}`} onRowClick={(r) => go({ tab: 'decks', card: r.card })} />
       </Panel>
+    </div>
     </div>
   )
 }
@@ -68,7 +74,8 @@ function Staples() {
   const [minIncl, setMinIncl] = useState(10)
   const [onlyStaples, setOnlyStaples] = useState(true)
   const { data, error, isLoading, isFetching } = useApi<{ cards: StapleRow[] }>('staples', filters, { min_legends: minLegends, min_conv: minConv, min_inclusion: minIncl })
-  const rows = (data?.cards ?? []).filter((r) => !onlyStaples || r.is_staple)
+  const base = useMemo(() => (data?.cards ?? []).filter((r) => !onlyStaples || r.is_staple), [data, onlyStaples])
+  const rows = useTypeFiltered(base)
   const opt = useMemo(() => ({
     grid: { left: 50, right: 20, top: 20, bottom: 40 },
     tooltip: { ...tooltipBase, trigger: 'item', formatter: (p: { data: { r: StapleRow } }) => { const r = p.data.r; return `<b>${esc(r.card)}</b><br/>${r.legends} legends · ${r.legend_domains} domains<br/>Inclusion ${pct100(r.inclusion_pct)} · conv <b>${xm(r.conv_x)}</b><br/>${esc(legendList(r.top_legends.slice(0, 4)))}` } },
@@ -98,6 +105,7 @@ function Staples() {
         <Slider label="High conversion ≥" value={minConv} min={0.8} max={2} step={0.05} onChange={setMinConv} suffix="x" />
         <Slider label="High inclusion ≥" value={minIncl} min={1} max={50} onChange={setMinIncl} suffix="%" />
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-accent" checked={onlyStaples} onChange={(e) => setOnlyStaples(e.target.checked)} />Only cards meeting a staple criterion</label>
+        <TypeFilter rows={base} label="Card type" />
       </div>
       {error ? <ErrorBox error={error} /> : isLoading || !data ? <Loading /> : rows.length === 0 ? <Empty>No cards match. Loosen the thresholds.</Empty> : (
         <div className="grid gap-4 xl:grid-cols-[480px_minmax(0,1fr)]">

@@ -34,7 +34,8 @@ const endpoints: [string, Record<string, any>, string[]?][] = [
   ['explorer', { legend: 'Lillia, Bashful Bloom', domain: 'Colorless' }],
   ['domain-leaders', { per_domain: 5 }], ['sideboard', {}, ['top_legends']], ['staples', { min_legends: 3 }, ['top_legends']],
   ['decks', { legend: 'Vex, Gloomist', sort: 'rank' }], ['decks', { card: 'Yi, Honed' }], ['decks', { card: 'Defy', top8_only: true, sort: 'wins' }],
-  ['decks/2735', {}], ['nash', { iterations: 0 }, ['nash_share', 'boot_mean', 'boot_std', 'p5', 'p95', 'inclusion', 'delta_vs_meta', 'status', 'value']],
+  ['decks/2735', {}], ['matchup-guide', {}], ['matchup-guide', { legend: 'Diana, Scorn of the Moon', opponent: 'Rengar, Pridestalker' }],
+  ['matchup-guide', { legend: 'Nasus, Curator of the Sands', opponent: 'Vex, Gloomist' }], ['matchup-guide', { legend: 'Kennen, Heart of the Tempest' }], ['nash', { iterations: 0 }, ['nash_share', 'boot_mean', 'boot_std', 'p5', 'p95', 'inclusion', 'delta_vs_meta', 'status', 'value']],
 ]
 for (const fs of filterSets) for (const [ep, extra, ign] of endpoints) {
   const params = { ...fs, ...extra }

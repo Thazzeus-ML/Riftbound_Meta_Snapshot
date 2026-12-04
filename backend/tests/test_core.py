@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from app.nash import bootstrap, solve_nash
+from app.roles import bf_rules, card_roles, clean_text
 from app.normalize import clean_display, norm_key
 from app.stats import tier, wilson
 
@@ -61,6 +62,25 @@ def test_tiers():
     assert tier(1.2) == "Strong" and tier(1.19) == "Average" and tier(0.8) == "Average" and tier(0.79) == "Weak"
 
 
+@pytest.mark.parametrize("text,ctype,expected", [
+    ("[Reaction] Give an enemy Body (:rb_rune_body:) unit -5 :rb_might: this turn.", "Spell", ["dom:Body"]),
+    ("Kill an enemy Chaos (:rb_rune_chaos:) unit or gear.", "Spell", ["dom:Chaos", "gear_hate"]),
+    ("Kill a gear. Its controller plays a Gold gear token exhausted.", "Spell", ["gear_hate"]),
+    ("Counter a spell.", "Spell", ["anti_spell"]),
+    ("Counter an enemy spell or ability that chooses a friendly unit or gear.", "Spell", ["protect"]),
+    ("When you play me, return all units with 2 :rb_might: or less to their owners' hands.", "Unit", ["sweeper"]),
+    ("When you hide a card here, play a Gold gear token exhausted.", "Unit", []),
+])
+def test_card_roles(text, ctype, expected):
+    assert card_roles(clean_text(text), ctype) == expected
+
+
+def test_battlefield_rules():
+    assert [r[0] for r in bf_rules("Champion units here have +1 :rb_might:.")] == ["champion_share"]
+    assert [r[0] for r in bf_rules("Units here have +1 :rb_might:. (This includes attackers.)")] == ["unit_share"]
+    assert bf_rules("When you hold here, draw 1.") == []
+
+
 DB = os.getenv("RIFTBOUND_DB")
 
 
@@ -74,3 +94,21 @@ def test_real_data_smoke():
             r = c.get(url)
             assert r.status_code == 200, url
         assert c.get("/api/decks?card=Yi,%20Honed").json()["total"] >= 1
+
+
+@pytest.mark.skipif(not DB or not Path(DB).exists(), reason="set RIFTBOUND_DB to run against real data")
+def test_matchup_guide_smoke():
+    from app import analytics
+    from app.data import get_store
+    from app.filters import Filters
+
+    s = get_store()
+    g = analytics.matchup_guide(s, Filters(), None, None)
+    assert g["legend"] and g["opponent"] and g["legend"] != g["opponent"]
+    assert g["battlefields"] and g["sideboard"]
+    assert all(0 <= r["fit"] <= 1 for r in g["sideboard"] + g["battlefields"])
+    assert [r["score"] for r in g["sideboard"]] == sorted((r["score"] for r in g["sideboard"]), reverse=True)
+    # Domain-locked Decrees must be judged on the opponent's domains only
+    for r in g["sideboard"]:
+        if r["why"].startswith("Only hits"):
+            assert r["fit"] in (0.0, 1.0)

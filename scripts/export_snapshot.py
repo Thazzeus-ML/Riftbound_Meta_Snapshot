@@ -21,7 +21,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app import analytics, config  # noqa: E402
+from app import analytics, config, roles  # noqa: E402
 from app.data import load  # noqa: E402
 from app.filters import Filters  # noqa: E402
 from app.normalize import norm_key  # noqa: E402
@@ -63,6 +63,11 @@ def build(db: Path) -> dict:
         "domain_label": cat["domain_label"].tolist(),
         "domains": [list(d) for d in cat["domains"]],
         "energy_cost": [_num(v) for v in cat["energy_cost"]],
+        "might": [_num(v) for v in cat["might"]],
+        "champion": [int(bool(v)) for v in cat["champion"]],
+        "roles": [list(v) for v in cat["roles"]],
+        "flags": [list(v) for v in cat["flags"]],
+        "bf_rules": [[list(x) for x in v] for v in cat["bf_rules"]],
     }
 
     nm = s.name_map.reset_index(drop=True)
@@ -160,6 +165,7 @@ def build(db: Path) -> dict:
         "deck_cards": deck_cards,
         "matchups": matchups,
         "matches": matches,
+        "guide": {"role_meta": roles.ROLE_META, "feature_labels": roles.FEATURE_LABELS, "profile_features": roles.PROFILE_FEATURES},
     }
 
 

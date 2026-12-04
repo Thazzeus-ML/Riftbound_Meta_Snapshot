@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import config
+from . import config, roles
 from .normalize import clean_display, norm_key
 
 log = logging.getLogger("riftbound.data")
@@ -77,6 +77,8 @@ def _catalog_from_snapshots(con: sqlite3.Connection) -> pd.DataFrame | None:
             "domains": df["color"].map(lambda v: list(v) if isinstance(v, (list, np.ndarray)) else []),
             "energy_cost": pd.to_numeric(df["cost"], errors="coerce"),
             "set_name": df.get("set_name"),
+            "might": pd.to_numeric(df["might"], errors="coerce") if "might" in df else np.nan,
+            "effect": df["effect"] if "effect" in df else None,
         }
     )
 
@@ -91,6 +93,8 @@ def _catalog_from_cards_table(cards: pd.DataFrame) -> pd.DataFrame:
             "domains": cards["domains"].fillna("").map(lambda s: [d for d in str(s).split("/") if d]),
             "energy_cost": pd.to_numeric(cards["energy_cost"], errors="coerce"),
             "set_name": None,
+            "might": np.nan,
+            "effect": None,
         }
     )
 
@@ -141,7 +145,13 @@ def _build_catalog(raw: pd.DataFrame) -> pd.DataFrame:
     # One row per card: prefer the base printing over promos / alt-arts.
     raw = raw.sort_values(["key", "is_variant", "card_code"]).drop_duplicates("key")
     raw["domain_label"] = raw["domains"].map(lambda ds: "/".join(ds) if ds else "Colorless")
-    return raw[["key", "name", "card_code", "card_type", "supertype", "domains", "domain_label", "energy_cost", "set_name"]]
+    text = raw["effect"].map(roles.clean_text)
+    raw["roles"] = [roles.card_roles(t, ct) for t, ct in zip(text, raw["card_type"])]
+    raw["flags"] = text.map(roles.card_flags)
+    raw["bf_rules"] = [roles.bf_rules(t) if ct == "Battlefield" else [] for t, ct in zip(text, raw["card_type"])]
+    raw["champion"] = raw["supertype"].fillna("").astype(str).str.contains("Champion")
+    return raw[["key", "name", "card_code", "card_type", "supertype", "domains", "domain_label", "energy_cost", "set_name",
+                "might", "champion", "roles", "flags", "bf_rules"]]
 
 
 def _build_name_map(names: pd.Series, catalog: pd.DataFrame) -> pd.DataFrame:

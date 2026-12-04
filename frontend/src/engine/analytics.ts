@@ -412,6 +412,183 @@ export class Engine {
       public_path: x.public_path, domains: x.legend_domains, zones }
   }
 
+  // ------------------------------------------------------------------ matchup guide (mirrors analytics.matchup_guide)
+  matchupGuide(f: F, legendIn?: string, opponentIn?: string) {
+    const K = this.s.catalog, G = this.s.guide
+    const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+    const short = (l: string) => l.split(',')[0].trim()
+    const pct = (v: number) => `${Math.floor(v * 100 + 0.5)}%`
+    const fmtFeat = (k: string, v: number) => (k === 'avg_cost' ? (Math.floor(v * 10 + 0.5) / 10).toFixed(1) : pct(v))
+    const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+    const decks = this.filterDecks(f)
+    const lists = decks.filter((d) => d.has_list)
+    const cnt = new Map<string, number>()
+    for (const d of lists) cnt.set(d.legend, (cnt.get(d.legend) ?? 0) + 1)
+    const counts = [...cnt].sort((a, b) => b[1] - a[1] || cmp(a[0], b[0]))
+    const legends = counts.map(([legend, n]) => ({ legend, lists: n }))
+    const { cells, sources } = this.matchupCells(f)
+    let legend = legendIn && cnt.has(legendIn) ? legendIn : counts.length ? counts[0][0] : null
+    if (legend === null) return { legend: null, opponent: null, legends: [], opponents: [], error: 'No decklists match the current filters.' }
+    const shareN = new Map<string, number>()
+    for (const d of decks) shareN.set(d.legend, (shareN.get(d.legend) ?? 0) + 1)
+    const opps = []
+    for (const [k, [w, l, dr]] of cells) {
+      const [a, b] = k.split('||')
+      if (a !== legend) continue
+      const n = w + l + dr
+      const [p, lo, hi] = wilson(w + 0.5 * dr, n)
+      opps.push({ legend: b, wins: w, losses: l, draws: dr, n, wr: clean(p), lo: clean(lo), hi: clean(hi), low_sample: n < f.min_games,
+        share: clean(decks.length ? (shareN.get(b) ?? 0) / decks.length : 0), lists: cnt.get(b) ?? 0, domains: this.legendDom(b) })
+    }
+    opps.sort((x, y) => y.n - x.n || cmp(x.legend, y.legend))
+    let opponent: string | null = opponentIn && opponentIn !== legend && cnt.has(opponentIn) ? opponentIn : null
+    if (!opponent) {
+      const wl = opps.filter((o) => o.lists > 0)
+      opponent = wl.length ? wl[0].legend : (counts.find(([l]) => l !== legend)?.[0] ?? null)
+    }
+    if (opponent === null) return { legend, opponent: null, legends, opponents: opps, error: 'Need a second legend with decklists.' }
+
+    type Row = { deck: Deck; zone: string; qty: number; card: string; c: number; banned: boolean }
+    let dc: Row[] = this.dcOf(lists).map((r) => ({ deck: r.deck, zone: r.zone, qty: r.qty, card: this.cardName(r.name, f), c: this.s.names.card[r.name], banned: this.nameBanned[r.name] }))
+    if (f.banned === 'exclude') dc = dc.filter((r) => !r.banned)
+    const byLegend = groupBy(dc, (r) => r.deck.legend)
+    const ctype = (c: number) => (c >= 0 ? K.card_type[c] : null)
+    const profile = (rows: Row[]) => {
+      let tot = 0, uq = 0, sq = 0, gq = 0, kq = 0, small = 0, mighty = 0, champ = 0, amb = 0, hid = 0, cq = 0, cost = 0
+      for (const r of rows) {
+        if (r.zone !== 'main' && r.zone !== 'chosen_champion') continue
+        const t = ctype(r.c)
+        if (t !== 'Unit' && t !== 'Spell' && t !== 'Gear') continue
+        const q = r.qty
+        tot += q
+        if (t === 'Unit') {
+          uq += q
+          if (K.champion[r.c]) champ += q
+          const m = K.might[r.c]
+          if (m !== null) { kq += q; if (m <= 2) small += q; if (m >= 5) mighty += q }
+        } else if (t === 'Spell') sq += q
+        else gq += q
+        if (K.flags[r.c].includes('ambush')) amb += q
+        if (K.flags[r.c].includes('hidden')) hid += q
+        const e = K.energy_cost[r.c]
+        if (e !== null) { cq += q; cost += e * q }
+      }
+      const sh = (a: number, b: number) => (b ? a / b : 0)
+      return { unit_share: sh(uq, tot), spell_share: sh(sq, tot), gear_share: sh(gq, tot), permanent_share: sh(tot - sq, tot),
+        small_unit_share: sh(small, kq), mighty_share: sh(mighty, kq), champion_share: sh(champ, uq),
+        ambush_share: sh(amb, tot), hidden_share: sh(hid, tot), avg_cost: sh(cost, cq) } as Record<string, number>
+    }
+    const eligible = counts.filter(([, n]) => n >= f.min_decks).map(([l]) => l)
+    const profiles = new Map<string, Record<string, number>>()
+    for (const l of new Set([...eligible, legend, opponent])) profiles.set(l, profile(byLegend.get(l) ?? []))
+    const feats = G.profile_features
+    const pool = eligible.length ? [...eligible].sort(cmp).map((l) => profiles.get(l)!) : [profiles.get(legend)!, profiles.get(opponent)!]
+    const fmean: Record<string, number> = {}, fsd: Record<string, number> = {}
+    for (const k of feats) { const xs = pool.map((p) => p[k]); fmean[k] = mean(xs); fsd[k] = Math.sqrt(mean(xs.map((x) => (x - fmean[k]) ** 2))) }
+    const z = (k: string, v: number) => (fsd[k] > 1e-9 ? v / fsd[k] : 0)
+    const A = profiles.get(legend)!, B = profiles.get(opponent)!
+    const bDoms = this.legendDom(opponent)
+    const ob = short(opponent)
+
+    const aLists = lists.filter((d) => d.legend === legend)
+    const nA = aLists.length
+    const minDk = Math.max(2, Math.ceil(0.05 * nA))
+    const aDC = byLegend.get(legend) ?? []
+    const recordLift = (withIds: Set<number>): [number | null, number] => {
+      let w1 = 0, l1 = 0, d1 = 0, w0 = 0, l0 = 0, d0 = 0
+      for (const d of aLists) { if (withIds.has(d.deck_id)) { w1 += d.wins; l1 += d.losses; d1 += d.draws } else { w0 += d.wins; l0 += d.losses; d0 += d.draws } }
+      const g1 = w1 + l1 + d1, g0 = w0 + l0 + d0
+      if (!g1 || !g0) return [null, 0.5]
+      const lift = (w1 + 0.5 * d1) / g1 - (w0 + 0.5 * d0) / g0
+      return [lift, 0.5 + clamp((lift * g1) / (g1 + 100) / 0.08, -0.5, 0.5)]
+    }
+    const cardRows = (zone: string) => {
+      const out = []
+      for (const [card, rs] of groupBy(aDC.filter((r) => r.zone === zone), (r) => r.card)) {
+        const ids = new Set(rs.map((r) => r.deck.deck_id))
+        if (ids.size < minDk) continue
+        const c = rs[0].c
+        const [lift, perf] = recordLift(ids)
+        out.push({ card, c, decks: ids.size, avg_qty: mean(rs.map((r) => r.qty)), banned: rs.some((r) => r.banned), lift, perf, usage: ids.size / nA })
+      }
+      return out.sort((x, y) => cmp(x.card, y.card))
+    }
+    const roleFit = (r: string): [number, string] => {
+      if (r.startsWith('dom:')) {
+        const d = r.slice(4)
+        return bDoms.includes(d) ? [1, `Only hits ${d} cards, and ${ob} is ${d}`] : [0, `Only hits ${d} cards, and ${ob} has no ${d}`]
+      }
+      const m = G.role_meta[r], k = m.feature
+      if (!k) return [0.5, m.why.replace('{opp}', ob)]
+      const fit = clamp(0.5 + 0.2 * z(k, B[k] - fmean[k]), 0.05, 0.95)
+      return [fit, m.why.replace('{opp}', ob).replace('{pct}', fmtFeat(k, B[k])).replace('{avg}', fmtFeat(k, fmean[k]))]
+    }
+    const roleLabel = (r: string) => (r.startsWith('dom:') ? `${r.slice(4)} hate` : G.role_meta[r].label)
+    const meta = (c: number) => (c >= 0 ? { card_type: K.card_type[c], domain_label: K.domain_label[c], energy_cost: K.energy_cost[c] } : { card_type: null, domain_label: null, energy_cost: null })
+
+    const sbRows = []
+    {
+      const g = cardRows('sideboard')
+      const top = Math.max(0, ...g.map((r) => r.usage))
+      for (const r of g) {
+        const rl = r.c >= 0 ? K.roles[r.c] : []
+        const dom = rl.filter((x) => x.startsWith('dom:'))
+        const scored = (dom.length ? dom : rl).map(roleFit)
+        let [fit, why] = [0.5, `No matchup-specific text; ranked on how often ${short(legend)} players run it`]
+        if (scored.length) [fit, why] = scored.reduce((best, x) => (x[0] > best[0] ? x : best))
+        const score = 0.55 * fit + 0.3 * (r.usage / top) + 0.15 * r.perf
+        sbRows.push({ card: r.card, ...meta(r.c), decks: r.decks, usage_pct: clean(r.usage * 100), avg_qty: clean(r.avg_qty),
+          lift_pp: r.lift === null ? null : clean(r.lift * 100), fit: clean(fit), score: clean(score), roles: rl.map(roleLabel), why,
+          is_banned: r.banned, verdict: fit >= 0.6 ? 'Bring in' : fit <= 0.2 ? 'Leave out' : 'Flex' })
+      }
+      sbRows.sort((x, y) => (y.score ?? 0) - (x.score ?? 0) || cmp(x.card, y.card))
+    }
+    const cuts = []
+    for (const r of cardRows('main')) {
+      const dom = (r.c >= 0 ? K.roles[r.c] : []).filter((x) => x.startsWith('dom:')).map((x) => x.slice(4))
+      if (dom.length && !dom.some((d) => bDoms.includes(d)))
+        cuts.push({ card: r.card, card_type: meta(r.c).card_type, decks: r.decks, usage_pct: clean(r.usage * 100), avg_qty: clean(r.avg_qty), why: `Only hits ${dom.join('/')} cards, and ${ob} has none`, is_banned: r.banned })
+    }
+    cuts.sort((x, y) => y.decks - x.decks || cmp(x.card, y.card))
+    const bfRows = []
+    {
+      const g = cardRows('battlefield')
+      const top = Math.max(0, ...g.map((r) => r.usage))
+      for (const r of g) {
+        const parts = (r.c >= 0 ? K.bf_rules[r.c] : []).map(([feat, w, why]) => [w * z(feat, A[feat] - B[feat]), feat, why] as [number, string, string])
+        const total = sum(parts.map((p) => p[0]))
+        const fit = clamp(0.5 + 0.15 * total, 0.05, 0.95)
+        let why = 'No matchup-dependent text; ranked on pick rate and results'
+        if (parts.length) {
+          const [, feat, w0] = parts.reduce((best, x) => (Math.abs(x[0]) > Math.abs(best[0]) ? x : best))
+          why = `${w0} (${G.feature_labels[feat]}: you ${fmtFeat(feat, A[feat])}, ${ob} ${fmtFeat(feat, B[feat])})`
+        }
+        const score = 0.5 * fit + 0.3 * (r.usage / top) + 0.2 * r.perf
+        bfRows.push({ card: r.card, decks: r.decks, pick_pct: clean(r.usage * 100), lift_pp: r.lift === null ? null : clean(r.lift * 100),
+          fit: clean(fit), score: clean(score), why, is_banned: r.banned, verdict: fit >= 0.6 ? 'Favors you' : fit <= 0.4 ? 'Favors them' : 'Neutral' })
+      }
+      bfRows.sort((x, y) => (y.score ?? 0) - (x.score ?? 0) || cmp(x.card, y.card))
+    }
+    const bLists = lists.filter((d) => d.legend === opponent)
+    const bbf = new Map<string, Set<number>>()
+    for (const r of byLegend.get(opponent) ?? []) if (r.zone === 'battlefield') { const s = bbf.get(r.card) ?? new Set(); s.add(r.deck.deck_id); bbf.set(r.card, s) }
+    const oppBf = [...bbf].map(([card, s]) => [card, s.size] as [string, number]).sort((a, b) => b[1] - a[1] || cmp(a[0], b[0])).slice(0, 5)
+      .map(([card, n]) => ({ card, pick_pct: bLists.length ? clean((n / bLists.length) * 100) : null, decks: n }))
+
+    const [w, l, dr] = cells.get(`${legend}||${opponent}`) ?? [0, 0, 0]
+    const n = w + l + dr
+    const [p, lo, hi] = wilson(w + 0.5 * dr, n)
+    const level = n >= 100 && nA >= 40 && bLists.length >= 40 ? 'High' : n >= 30 && nA >= 15 && bLists.length >= 15 ? 'Medium' : 'Low'
+    return {
+      legend, opponent, legends, opponents: opps, sources,
+      matchup: { wins: w, losses: l, draws: dr, n, wr: clean(p), lo: clean(lo), hi: clean(hi), low_sample: n < f.min_games },
+      domains: { legend: this.legendDom(legend), opponent: bDoms },
+      lists: { legend: nA, opponent: bLists.length, min_card_decks: minDk },
+      profile: feats.map((k) => ({ feature: k, label: G.feature_labels[k], legend: clean(A[k]), opponent: clean(B[k]), field: clean(fmean[k]) })),
+      sideboard: sbRows, cuts, battlefields: bfRows, opponent_battlefields: oppBf, confidence: level,
+    }
+  }
+
   // ------------------------------------------------------------------ router
   handle(path: string, p: Params): unknown {
     const f = parseFilters(p)
@@ -426,6 +603,7 @@ export class Engine {
       case 'domain-leaders': return this.domainLeaders(f, int(p.per_domain, 5))
       case 'sideboard': return this.sideboard(f)
       case 'staples': return this.staples(f, int(p.min_legends, 3), Number(p.min_conv ?? 1.15), Number(p.min_inclusion ?? 10))
+      case 'matchup-guide': return this.matchupGuide(f, str(p.legend), str(p.opponent))
       case 'decks': return this.deckSearch(f, str(p.legend), str(p.card), bool(p.top8_only, false), str(p.legality), str(p.q), str(p.sort) ?? 'date', int(p.limit, 50), int(p.offset, 0))
       default: {
         const m = path.match(/^decks\/(\d+)$/)
