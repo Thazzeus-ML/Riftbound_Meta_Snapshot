@@ -59,7 +59,7 @@ export function Decks({ meta }: { meta: Meta }) {
             <Stat label="Matching decks" value={data.summary.decks.toLocaleString()} hint={`${data.summary.with_lists} with lists`} />
             <Stat label="Top-8 finishes" value={data.summary.top8} hint={pct(data.summary.top8 / Math.max(1, data.summary.decks))} />
             <Stat label="Match record" value={record(data.summary.wins, data.summary.losses, data.summary.draws)} />
-            <Stat label="Match WR" value={pct(data.summary.match_wr)} />
+            <Stat label="Match WR" value={pct(data.summary.match_wr)} hint={data.summary.wins_only_decks ? `Skips ${data.summary.wins_only_decks} decks from wins-only events` : undefined} />
             <Stat label="Filter" value={<span className="text-sm">{[legend, card && `+ ${card}`].filter(Boolean).join(' ') || 'All decks'}</span>} />
           </div>
           <Panel title="Tournament decklists" sub="Click a row with a list to open it." right={<span className="text-xs text-muted">{isFetching ? 'updating…' : ''}</span>}>

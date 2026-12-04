@@ -83,7 +83,7 @@ export function Overview() {
           <Panel title="Meta share" sub="Top 20 legends by deck count. Click a bar to open the Legend explorer.">
             <Chart option={option} height={480} dimmed={isFetching} onClick={(p) => go({ tab: 'explorer', legend: [...top].reverse()[p.dataIndex]?.legend })} />
           </Panel>
-          <Panel title="Match win rate with 95% Wilson interval" sub="Dot = match WR (draws count as half), whiskers = Wilson score interval.">
+          <Panel title="Match win rate with 95% Wilson interval" sub="Dot = match WR (draws count as half), whiskers = Wilson score interval. Events that publish wins but no losses are left out of win rates.">
             <Chart option={wrOption} height={480} dimmed={isFetching} />
           </Panel>
         </div>

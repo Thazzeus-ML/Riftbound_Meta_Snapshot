@@ -8,7 +8,7 @@ import pandas as pd
 from . import config, roles
 from .data import DataStore
 from .filters import Filters, filter_deck_cards, filter_decks
-from .nash import bootstrap, build_matrix, solve_nash
+from .nash import bootstrap, build_matrix, solve_nash, strength_prior
 from .normalize import norm_key
 from .stats import clean, tier, wilson
 
@@ -26,8 +26,8 @@ def legend_stats(decks: pd.DataFrame, top8_col: str) -> pd.DataFrame:
         return pd.DataFrame(columns=["legend", "decks", "share", "top8", "top8_rate", "conv_x", "wins", "losses", "draws", "match_wr"])
     field_rate = decks[top8_col].mean()
     g = decks.groupby("legend_name").agg(
-        decks=("deck_id", "size"), top8=(top8_col, "sum"), wins=("wins", "sum"), losses=("losses", "sum"), draws=("draws", "sum"),
-        with_list=("has_list", "sum"),
+        decks=("deck_id", "size"), top8=(top8_col, "sum"), wins=("wr_wins", "sum"), losses=("wr_losses", "sum"), draws=("wr_draws", "sum"),
+        with_list=("has_list", "sum"), record_decks=("record_ok", "sum"),
     )
     g["share"] = g["decks"] / len(decks)
     g["top8_rate"] = g["top8"] / g["decks"]
@@ -118,16 +118,18 @@ def matchups(store: DataStore, f: Filters, top_n: int = 20, min_legend_games: in
 
 
 def nash(store: DataStore, f: Filters, legends: list[str] | None, min_legend_games: int, top_n: int,
-         iterations: int, seed: int) -> dict:
+         iterations: int, seed: int, thin_cells: str = "strength") -> dict:
     cells, sources = _matchup_cells(store, f)
     mt = matchups(store, f, top_n=top_n, min_legend_games=min_legend_games)
     chosen = [l for l in (legends or mt["legends"]) if any(k[0] == l for k in cells)]
     if len(chosen) < 2:
         return {"legends": [], "value": None, "sources": sources, "error": "Need at least two legends with matchup data."}
     score = {k: (v[0] + 0.5 * v[2], v[0] + v[1] + v[2]) for k, v in cells.items()}
-    P = build_matrix(chosen, score, f.min_games)
+    prior = strength_prior(chosen, score) if thin_cells == "strength" else None
+    P = build_matrix(chosen, score, f.min_games, prior)
     x, value = solve_nash(P)
-    boots = bootstrap(chosen, score, f.min_games, iterations=iterations, seed=seed) if iterations > 0 else np.zeros((0, len(chosen)))
+    boots = (bootstrap(chosen, score, f.min_games, iterations=iterations, seed=seed, base=P if prior is not None else None)
+             if iterations > 0 else np.zeros((0, len(chosen))))
 
     d = filter_decks(store, f)
     meta = d[d["legend_name"].isin(chosen)]["legend_name"].value_counts(normalize=True)
@@ -152,7 +154,7 @@ def nash(store: DataStore, f: Filters, legends: list[str] | None, min_legend_gam
                     "delta_vs_meta": clean(ms - mean), "status": status})
     out.sort(key=lambda r: -(r["boot_mean"] or 0))
     return {"legends": out, "value": clean(value), "iterations": iterations, "sources": sources,
-            "candidates": mt["available_legends"], "matrix_legends": chosen,
+            "candidates": mt["available_legends"], "matrix_legends": chosen, "thin_cells": thin_cells,
             "low_sample_cells": int(sum(1 for i, a in enumerate(chosen) for j, b in enumerate(chosen) if i != j and score.get((a, b), (0, 0))[1] < max(f.min_games, 1)))}
 
 
@@ -218,7 +220,8 @@ def card_conversion(store: DataStore, f: Filters, decks: pd.DataFrame, dc: pd.Da
     if dc.empty:
         return pd.DataFrame()
     keys = ["card", "zone"] if group_zone else ["card"]
-    dd = decks.set_index("deck_id")[[f.top8_col, "wins", "losses", "draws", "legend_name"]]
+    dd = decks.set_index("deck_id")[[f.top8_col, "wr_wins", "wr_losses", "wr_draws", "legend_name"]].rename(
+        columns={"wr_wins": "wins", "wr_losses": "losses", "wr_draws": "draws"})
     per = dc.groupby(keys + ["deck_id"], as_index=False).agg(qty=("quantity", "sum"), key=("key", "first"), is_banned=("is_banned", "max"))
     per = per.join(dd, on="deck_id")
     g = per.groupby(keys).agg(
@@ -314,6 +317,8 @@ def audit(store: DataStore, f: Filters) -> dict:
     used_keys = set(store.deck_cards["key"])
     legend_keys = store.decks["legend_key"].unique()
     legends_unmatched = sorted(store.decks.loc[~store.decks["legend_key"].isin(set(store.catalog["key"])), "legend_name"].unique())
+    wins_only = (store.decks[~store.decks["record_ok"]].groupby(["event_name", "era", "region"], dropna=False)
+                 .agg(decks=("deck_id", "size"), wins=("wins", "sum")).reset_index())
     eras = store.decks.groupby("era").agg(decks=("deck_id", "size"), with_lists=("has_list", "sum"), tournaments=("tournament_id", "nunique"),
                                          banned_decks=("legality", lambda s: int((s == "banned").sum()))).reset_index()
     return {
@@ -329,6 +334,7 @@ def audit(store: DataStore, f: Filters) -> dict:
         "cards_missing_cost_in_use": sorted(no_cost[no_cost["key"].isin(used_keys)]["name"].tolist()),
         "eras": _records(eras),
         "matchup_rows": int(len(store.matchup_aggregates)), "match_rows": int(len(store.matches)),
+        "wins_only_events": _records(wins_only.sort_values(["era", "decks"], ascending=[True, False])),
     }
 
 
@@ -406,9 +412,10 @@ def deck_search(store: DataStore, f: Filters, legend: str | None, card: str | No
         ql = q.lower()
         d = d[d["player_name"].fillna("").str.lower().str.contains(ql, regex=False) | d["event_name"].fillna("").str.lower().str.contains(ql, regex=False)]
     total = len(d)
-    games = d["wins"] + d["losses"] + d["draws"]
+    games = d["wr_wins"] + d["wr_losses"] + d["wr_draws"]
     summary = {"decks": int(total), "top8": int(d[f.top8_col].sum()), "wins": int(d["wins"].sum()), "losses": int(d["losses"].sum()),
-               "draws": int(d["draws"].sum()), "match_wr": clean((d["wins"].sum() + 0.5 * d["draws"].sum()) / games.sum()) if games.sum() else None,
+               "draws": int(d["draws"].sum()), "match_wr": clean((d["wr_wins"].sum() + 0.5 * d["wr_draws"].sum()) / games.sum()) if games.sum() else None,
+               "wins_only_decks": int((~d["record_ok"]).sum()),
                "with_lists": int(d["has_list"].sum())}
     key, asc = {"date": ("date", False), "rank": ("final_rank", True), "wins": ("wins", False), "event": ("event_name", True)}.get(sort, ("date", False))
     d = d.sort_values([key, "final_rank"], ascending=[asc, True]).iloc[offset: offset + limit]
@@ -485,8 +492,8 @@ def _record_lift(records: pd.DataFrame, with_ids: set) -> tuple[float | None, fl
     """Match-win-rate difference between decks with and without a card, shrunk toward 0."""
     has = records.index.isin(with_ids)
     def wr(sub):
-        g = sub["wins"].sum() + sub["losses"].sum() + sub["draws"].sum()
-        return ((sub["wins"].sum() + 0.5 * sub["draws"].sum()) / g, g) if g else (None, 0)
+        g = sub["wr_wins"].sum() + sub["wr_losses"].sum() + sub["wr_draws"].sum()
+        return ((sub["wr_wins"].sum() + 0.5 * sub["wr_draws"].sum()) / g, g) if g else (None, 0)
     a, ga = wr(records[has])
     b, _ = wr(records[~has])
     if a is None or b is None:
@@ -649,4 +656,204 @@ def matchup_guide(store: DataStore, f: Filters, legend: str | None, opponent: st
                      "field": clean(fmean[k])} for k in feats],
         "sideboard": sb_rows, "cuts": cuts, "battlefields": bf_rows, "opponent_battlefields": opp_bf,
         "confidence": level,
+    }
+
+
+# ---------------------------------------------------------------------------- legend snapshot
+SNAP_MIN_LISTS = 20  # a legend needs this many decklists for a snapshot card
+SNAP_MIN_GAMES = 20  # games needed on each side of a with/without comparison
+THREAT_K = 10.0  # pseudo-games pulling a thin matchup toward the legend's own average
+THREAT_TYPES = ("Unit", "Spell", "Gear")
+
+
+def _confidence(z: float) -> str:
+    a = abs(z)
+    return "Strong" if a >= 3 else ("Moderate" if a >= 2 else "Weak")
+
+
+def legend_snapshot(store: DataStore, f: Filters) -> dict:
+    """Per-legend highlights: hidden gems, pitfall cards, best / worst matchups and the
+    opposing Units, Spells and Gear that line up with the legend's easiest and scariest
+    matchups. Win rates only use events that publish full records."""
+    decks = filter_decks(store, f)
+    lists = decks[decks["has_list"]]
+    top8 = f.top8_col
+    n_field = len(decks)
+    floor = max(f.min_decks, SNAP_MIN_LISTS)
+    min_side = max(f.min_decks, 8)
+    min_support = max(f.min_decks, 15)
+    cells, sources = _matchup_cells(store, f)
+
+    share = {k: v / n_field for k, v in decks["legend_name"].value_counts().items()} if n_field else {}
+    stats = {r["legend"]: r for r in legend_stats(decks, top8).to_dict("records")}
+    field_rate = float(decks[top8].mean()) if n_field else float("nan")
+    list_counts = lists["legend_name"].value_counts()
+    qualifying = sorted([l for l, n in list_counts.items() if n >= floor], key=lambda l: (-stats[l]["decks"], l))
+
+    ctype = dict(zip(store.catalog["key"], store.catalog["card_type"]))
+    dc = filter_deck_cards(store, lists, f)
+    dc = dc[dc["zone"].isin(["main", "sideboard", "battlefield", "chosen_champion"])]
+    if f.banned == "exclude":
+        dc = dc[~dc["is_banned"]]
+    rec = lists.set_index("deck_id")[["legend_name", "wr_wins", "wr_losses", "wr_draws", top8]]
+    deck_leg = rec["legend_name"].to_dict()
+    deck_s = (rec["wr_wins"] + 0.5 * rec["wr_draws"]).to_dict()
+    deck_g = (rec["wr_wins"] + rec["wr_losses"] + rec["wr_draws"]).to_dict()
+    deck_t8 = rec[top8].astype(bool).to_dict()
+
+    # slot = (card, zone) for gems/pitfalls; threats pool main + sideboard + champion by card
+    slot_decks: dict[tuple[str, str, str], set] = {}
+    card_type: dict[str, str | None] = {}
+    opp_cards: dict[str, dict[str, set]] = {}  # legend -> card -> deck ids
+    for r in dc[["deck_id", "card", "zone", "key"]].itertuples(index=False):
+        leg = deck_leg[r.deck_id]
+        zone = "main" if r.zone == "chosen_champion" else r.zone
+        slot_decks.setdefault((leg, r.card, zone), set()).add(r.deck_id)
+        card_type.setdefault(r.card, ctype.get(r.key))
+        if r.zone != "battlefield":
+            opp_cards.setdefault(leg, {}).setdefault(r.card, set()).add(r.deck_id)
+    ids_by_leg = {l: list(g) for l, g in lists.groupby("legend_name")["deck_id"]}
+
+    def card_effects(leg: str) -> list[dict]:
+        ids = ids_by_leg.get(leg, [])
+        n_l = len(ids)
+        S = sum(deck_s[i] for i in ids); G = sum(deck_g[i] for i in ids); T = sum(deck_t8[i] for i in ids)
+        out = []
+        for (l2, card, zone), with_ids in slot_decks.items():
+            if l2 != leg or zone not in ("main", "sideboard", "battlefield"):
+                continue
+            n1 = len(with_ids); n0 = n_l - n1
+            if n1 < min_side or n0 < min_side:
+                continue
+            s1 = sum(deck_s[i] for i in with_ids); g1 = sum(deck_g[i] for i in with_ids); t1 = sum(deck_t8[i] for i in with_ids)
+            s0, g0, t0 = S - s1, G - g1, T - t1
+            if g1 < SNAP_MIN_GAMES or g0 < SNAP_MIN_GAMES:
+                continue
+            p1, p0 = s1 / g1, s0 / g0
+            p = (s1 + s0) / (g1 + g0)
+            se = float(np.sqrt(p * (1 - p) * (1 / g1 + 1 / g0)))
+            z = (p1 - p0) / se if se > 0 else 0.0
+            out.append({"card": card, "zone": zone, "card_type": card_type.get(card), "decks": n1, "inclusion": n1 / n_l,
+                        "wr_with": p1, "wr_without": p0, "delta_pp": (p1 - p0) * 100, "games_with": int(g1), "games_without": int(g0),
+                        "top8_with": t1 / n1, "top8_without": t0 / n0, "z": z, "confidence": _confidence(z)})
+        return out
+
+    def matchup_rows(leg: str) -> list[dict]:
+        rows = []
+        for (a, b), (w, l, dr) in cells.items():
+            if a != leg or b == leg:
+                continue
+            n = w + l + dr
+            if n < max(f.min_games, 1):
+                continue
+            p, lo, hi = wilson(w + 0.5 * dr, n)
+            rows.append({"legend": b, "wins": int(w), "losses": int(l), "draws": int(dr), "n": int(n),
+                         "wr": float(p), "lo": float(lo), "hi": float(hi), "share": share.get(b, 0.0)})
+        return rows
+
+    def threats(leg: str) -> tuple[list[dict], float | None]:
+        tot_s = tot_n = 0.0
+        opp = []
+        for (a, b), (w, l, dr) in cells.items():
+            if a != leg or b == leg:
+                continue
+            tot_s += w + 0.5 * dr; tot_n += w + l + dr
+            if (w + l + dr) > 0 and list_counts.get(b, 0) > 0:
+                opp.append((b, w + 0.5 * dr, w + l + dr))
+        if not opp:
+            return [], None
+        base = (tot_s + 15.0) / (tot_n + 30.0)
+        wr_o = {b: (s + THREAT_K * base) / (n + THREAT_K) for b, s, n in opp}
+        n_o = {b: n for b, _, n in opp}
+        wsum = sum(share.get(b, 0.0) for b in wr_o)
+        if wsum <= 0:
+            return [], None
+        baseline = sum(share.get(b, 0.0) * wr_o[b] for b in wr_o) / wsum
+        acc: dict[str, list] = {}
+        for b in sorted(wr_o):
+            lb = int(list_counts.get(b, 0))
+            wb = share.get(b, 0.0)
+            for card, ids in opp_cards.get(b, {}).items():
+                if card_type.get(card) not in THREAT_TYPES:
+                    continue
+                c = len(ids); pc = c / lb
+                e = acc.setdefault(card, [0.0, 0.0, 0, 0.0, None, -1.0])  # E, S, decks, games, top_from, top_w
+                e[0] += wb * pc; e[1] += wb * pc * wr_o[b]; e[2] += c; e[3] += pc * n_o[b]
+                if wb * pc > e[5]:
+                    e[4], e[5] = b, wb * pc
+        out = []
+        for card, (E, Sx, nd, games, top_from, top_w) in acc.items():
+            if nd < min_support or games < 10 or E <= 0:
+                continue
+            score = Sx / E
+            out.append({"card": card, "card_type": card_type.get(card), "wr_vs": score, "delta_pp": (score - baseline) * 100,
+                        "opp_decks": int(nd), "games": games, "mostly_from": top_from, "mostly_from_pct": top_w / E})
+        return out, baseline
+
+    def pick(rows: list[dict], key, n: int = 3) -> list[dict]:
+        return [{k: clean(v) if isinstance(v, float) else v for k, v in r.items()} for r in sorted(rows, key=key)[:n]]
+
+    cards_out = []
+    all_gems, all_pits, feared = [], [], {}
+    for leg in qualifying:
+        st = stats[leg]
+        eff = card_effects(leg)
+        gems = [r for r in eff if r["inclusion"] <= 0.5 and r["z"] >= 1]
+        pits = [r for r in eff if r["inclusion"] >= 0.4 and r["z"] <= -1]
+        mrows = matchup_rows(leg)
+        best = sorted(mrows, key=lambda r: (-r["lo"], -r["n"], r["legend"]))[:3]
+        best_set = {r["legend"] for r in best}
+        worst = sorted([r for r in mrows if r["legend"] not in best_set], key=lambda r: (r["hi"], -r["n"], r["legend"]))[:3]
+        thr, baseline = threats(leg)
+        by_type = {}
+        for t in THREAT_TYPES:
+            rows = [r for r in thr if r["card_type"] == t]
+            by_type[t] = {"scariest": pick(rows, lambda r: (r["delta_pp"], r["card"])),
+                          "easiest": pick(rows, lambda r: (-r["delta_pp"], r["card"]))}
+        for r in thr:
+            fe = feared.setdefault(r["card"], [r["card_type"], 0.0, 0.0, 0, 0])
+            wl = share.get(leg, 0.0)
+            fe[1] += wl * r["delta_pp"]; fe[2] += wl; fe[3] += 1; fe[4] += int(r["delta_pp"] < 0)
+        g_out = pick(gems, lambda r: (-r["z"], r["card"], r["zone"]))
+        p_out = pick(pits, lambda r: (r["z"], r["card"], r["zone"]))
+        all_gems += [dict(r, legend=leg) for r in g_out]
+        all_pits += [dict(r, legend=leg) for r in p_out]
+        record_games = int(st["wins"] + st["losses"] + st["draws"])
+        cards_out.append({
+            "legend": leg, "domains": store.legend_domains(leg), "decks": int(st["decks"]), "lists": int(list_counts.get(leg, 0)),
+            "share": clean(st["share"]), "top8": int(st["top8"]), "conv_x": clean(st["conv_x"]), "tier": st["tier"],
+            "match_wr": clean(st["match_wr"]) if record_games else None, "wr_lo": clean(st["wr_lo"]) if record_games else None,
+            "wr_hi": clean(st["wr_hi"]) if record_games else None, "record_games": record_games,
+            "record_decks": int(st["record_decks"]),
+            "gems": g_out, "pitfalls": p_out, "slots_tested": len(eff),
+            "best": pick(best, lambda r: (-r["lo"], -r["n"], r["legend"])), "worst": pick(worst, lambda r: (r["hi"], -r["n"], r["legend"])),
+            "matchups_counted": len(mrows), "threat_baseline": clean(baseline), "threats": by_type,
+        })
+
+    feared_rows = [{"card": c, "card_type": v[0], "delta_pp": v[1] / v[2], "legends": v[3], "pct_negative": v[4] / v[3]}
+                   for c, v in feared.items() if v[3] >= 3 and v[2] > 0]
+    meta_threats = {t: {"feared": pick([r for r in feared_rows if r["card_type"] == t], lambda r: (r["delta_pp"], r["card"]), 5),
+                        "soft": pick([r for r in feared_rows if r["card_type"] == t], lambda r: (-r["delta_pp"], r["card"]), 5)}
+                    for t in THREAT_TYPES}
+    pairs = []
+    for (a, b), (w, l, dr) in cells.items():
+        n = w + l + dr
+        if a == b or n < max(f.min_games, 1):
+            continue
+        p, lo, hi = wilson(w + 0.5 * dr, n)
+        if p >= 0.5:
+            pairs.append({"legend": a, "opponent": b, "wins": int(w), "losses": int(l), "draws": int(dr), "n": int(n),
+                          "wr": float(p), "lo": float(lo), "hi": float(hi)})
+    lopsided = pick(pairs, lambda r: (-r["lo"], -r["n"], r["legend"], r["opponent"]), 6)
+    ns = sorted(w + l + dr for (a, b), (w, l, dr) in cells.items() if a < b)
+    wins_only = decks[~decks["record_ok"]]
+    return {
+        "legends": cards_out,
+        "meta": {"gems": pick(all_gems, lambda r: (-r["z"], r["legend"], r["card"]), 8),
+                 "pitfalls": pick(all_pits, lambda r: (r["z"], r["legend"], r["card"]), 8),
+                 "threats": meta_threats, "lopsided": lopsided},
+        "notes": {"decks": int(n_field), "lists": int(len(lists)), "field_top8_rate": clean(field_rate),
+                  "min_lists": int(floor), "min_side": int(min_side), "min_support": int(min_support), "min_games": int(max(f.min_games, 1)),
+                  "wins_only_decks": int(len(wins_only)), "wins_only_events": int(wins_only["tournament_id"].nunique()),
+                  "pairs": len(ns), "median_pair_games": clean(float(np.median(ns))) if ns else None, "sources": sources},
     }

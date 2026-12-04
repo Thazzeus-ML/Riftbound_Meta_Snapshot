@@ -39,7 +39,7 @@ export type Tier = 'Strong' | 'Average' | 'Weak' | 'n/a'
 export interface LegendRow {
   legend: string; decks: number; share: number; top8: number; top8_rate: number; conv_x: number | null
   wins: number; losses: number; draws: number; match_wr: number | null; wr_lo: number | null; wr_hi: number | null
-  tier: Tier; domains: string[]; below_min: boolean; with_list: number
+  tier: Tier; domains: string[]; below_min: boolean; with_list: number; record_decks: number
 }
 export interface LegendsResp { total_decks: number; decks_with_lists: number; tournaments: number; field_top8_rate: number | null; legends: LegendRow[] }
 
@@ -56,8 +56,9 @@ export interface NashRow {
 }
 export interface NashResp {
   legends: NashRow[]; value: number | null; iterations?: number; sources: string[]; error?: string
-  candidates?: { legend: string; games: number }[]; matrix_legends?: string[]; low_sample_cells?: number
+  candidates?: { legend: string; games: number }[]; matrix_legends?: string[]; low_sample_cells?: number; thin_cells?: ThinCells
 }
+export type ThinCells = 'strength' | 'coin'
 
 export interface ShiftRow {
   legend: string; domains: string[]; pre_decks: number; post_decks: number; pre_share: number; post_share: number
@@ -88,6 +89,7 @@ export interface AuditResp {
   legends_total: number; legends_unmatched: string[]; cards_missing_cost_in_use: string[]
   eras: { era: string; decks: number; with_lists: number; tournaments: number; banned_decks: number }[]
   matchup_rows: number; match_rows: number
+  wins_only_events: { event_name: string; era: string; region: string | null; decks: number; wins: number }[]
 }
 
 export interface LegendCount { legend: string; decks: number }
@@ -105,7 +107,7 @@ export interface DeckRow {
 }
 export interface DecksResp {
   total: number; decks: DeckRow[]
-  summary: { decks: number; top8: number; wins: number; losses: number; draws: number; match_wr: number | null; with_lists: number }
+  summary: { decks: number; top8: number; wins: number; losses: number; draws: number; match_wr: number | null; with_lists: number; wins_only_decks: number }
 }
 export interface DeckCard { card: string; card_raw: string; quantity: number; card_type: string | null; domain_label: string | null; energy_cost: number | null; is_banned: boolean }
 export interface DeckDetail {
@@ -132,4 +134,34 @@ export interface GuideResp {
   battlefields: GuideBattlefieldRow[]
   opponent_battlefields: { card: string; pick_pct: number | null; decks: number }[]
   confidence: 'High' | 'Medium' | 'Low'
+}
+
+// ---------------------------------------------------------------- legend snapshot
+export type Confidence = 'Strong' | 'Moderate' | 'Weak'
+export interface CardEffect {
+  card: string; zone: string; card_type: string | null; decks: number; inclusion: number; wr_with: number; wr_without: number
+  delta_pp: number; games_with: number; games_without: number; top8_with: number; top8_without: number; z: number; confidence: Confidence
+  legend?: string
+}
+export interface SnapMatchup { legend: string; wins: number; losses: number; draws: number; n: number; wr: number; lo: number; hi: number; share: number }
+export interface Threat { card: string; card_type: string; wr_vs: number; delta_pp: number; opp_decks: number; games: number; mostly_from: string; mostly_from_pct: number }
+export type ThreatType = 'Unit' | 'Spell' | 'Gear'
+export interface LegendCard {
+  legend: string; domains: string[]; decks: number; lists: number; share: number; top8: number; conv_x: number | null; tier: Tier
+  match_wr: number | null; wr_lo: number | null; wr_hi: number | null; record_games: number; record_decks: number
+  gems: CardEffect[]; pitfalls: CardEffect[]; slots_tested: number; best: SnapMatchup[]; worst: SnapMatchup[]; matchups_counted: number
+  threat_baseline: number | null; threats: Record<ThreatType, { scariest: Threat[]; easiest: Threat[] }>
+}
+export interface MetaThreat { card: string; card_type: string; delta_pp: number; legends: number; pct_negative: number }
+export interface LegendSnapshotResp {
+  legends: LegendCard[]
+  meta: {
+    gems: CardEffect[]; pitfalls: CardEffect[]
+    threats: Record<ThreatType, { feared: MetaThreat[]; soft: MetaThreat[] }>
+    lopsided: { legend: string; opponent: string; wins: number; losses: number; draws: number; n: number; wr: number; lo: number; hi: number }[]
+  }
+  notes: {
+    decks: number; lists: number; field_top8_rate: number | null; min_lists: number; min_side: number; min_support: number; min_games: number
+    wins_only_decks: number; wins_only_events: number; pairs: number; median_pair_games: number | null; sources: string[]
+  }
 }

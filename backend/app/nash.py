@@ -27,8 +27,33 @@ def solve_nash(P: np.ndarray) -> tuple[np.ndarray, float]:
     return x, float(res.x[-1])
 
 
-def build_matrix(legends: list[str], cells: dict[tuple[str, str], tuple[float, float]], min_games: int) -> np.ndarray:
-    """cells[(a, b)] = (score_for_a, n). Cells below min_games are treated as a coin flip."""
+THIN_CELL_WEIGHT = 10.0  # pseudo-games the strength prior is worth in a thin cell
+
+
+def strength_prior(legends: list[str], cells: dict[tuple[str, str], tuple[float, float]]) -> np.ndarray:
+    """Expected P[i, j] from each legend's overall win rate (log5), used where a matchup
+    has too few games. Overall rates are shrunk toward 50% by 30 pseudo-games."""
+    tot: dict[str, list[float]] = {}
+    for (a, _), (s, n) in cells.items():
+        t = tot.setdefault(a, [0.0, 0.0])
+        t[0] += s
+        t[1] += n
+    r = [(tot.get(a, [0.0, 0.0])[0] + 15.0) / (tot.get(a, [0.0, 0.0])[1] + 30.0) for a in legends]
+    k = len(legends)
+    P = np.full((k, k), 0.5)
+    for i in range(k):
+        for j in range(k):
+            if i != j:
+                num = r[i] * (1 - r[j])
+                den = num + r[j] * (1 - r[i])
+                P[i, j] = num / den if den > 0 else 0.5
+    return P
+
+
+def build_matrix(legends: list[str], cells: dict[tuple[str, str], tuple[float, float]], min_games: int,
+                 prior: np.ndarray | None = None) -> np.ndarray:
+    """cells[(a, b)] = (score_for_a, n). Cells below min_games fall back to the prior
+    (blended with their few observed games), or to a coin flip when prior is None."""
     k = len(legends)
     P = np.full((k, k), 0.5)
     for i, a in enumerate(legends):
@@ -38,6 +63,8 @@ def build_matrix(legends: list[str], cells: dict[tuple[str, str], tuple[float, f
             s, n = cells.get((a, b), (0.0, 0.0))
             if n >= max(min_games, 1):
                 P[i, j] = s / n
+            elif prior is not None:
+                P[i, j] = (s + THIN_CELL_WEIGHT * prior[i, j]) / (n + THIN_CELL_WEIGHT)
     return P
 
 
@@ -48,6 +75,7 @@ def bootstrap(
     iterations: int = 200,
     seed: int = 7,
     threshold: float = 1e-3,
+    base: np.ndarray | None = None,
 ):
     """Resample every matchup cell's games (binomial bootstrap, keeping P[a,b] + P[b,a] = 1)
     and re-solve. Returns the (iterations x k) matrix of equilibrium shares."""
@@ -61,7 +89,7 @@ def bootstrap(
                 pairs.append((i, j, int(round(n)), s / n))
     out = np.zeros((iterations, k))
     for it in range(iterations):
-        P = np.full((k, k), 0.5)
+        P = base.copy() if base is not None else np.full((k, k), 0.5)
         for i, j, n, p in pairs:
             w = rng.binomial(n, p) / n
             P[i, j], P[j, i] = w, 1 - w

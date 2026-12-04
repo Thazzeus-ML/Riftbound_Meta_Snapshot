@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { getJSON, STATIC_MODE } from './api/client'
 import type { Meta } from './api/types'
 import { CardLookup, FilterBar } from './components/FilterBar'
-import { IconCards, IconGrid, IconList, IconOverview, IconScale, IconShift, IconSpark, IconSwords } from './components/icons'
+import { IconCards, IconCrown, IconGrid, IconList, IconOverview, IconScale, IconShift, IconSpark, IconSwords } from './components/icons'
 import { ErrorBox, Loading, registerLegendDomains, Tabs } from './components/ui'
 import { useFilters } from './lib/filters'
 import { Decks } from './views/Decks'
@@ -12,10 +12,12 @@ import { Matchups } from './views/Matchups'
 import { Nash } from './views/Nash'
 import { Overview } from './views/Overview'
 import { Shift } from './views/Shift'
+import { Snapshot } from './views/Snapshot'
 import { Tech } from './views/Tech'
 
 const TABS = [
   { id: 'overview', label: 'Meta overview', icon: <IconOverview /> },
+  { id: 'snapshot', label: 'Legend snapshot', icon: <IconCrown /> },
   { id: 'matchups', label: 'Matchup matrix', icon: <IconGrid /> },
   { id: 'guide', label: 'Matchup guide', icon: <IconSwords /> },
   { id: 'nash', label: 'Nash & bootstrap', icon: <IconScale /> },
@@ -76,6 +78,7 @@ export default function App() {
       </div>
       <main className="mt-2" key={nav.tab}>
         {nav.tab === 'overview' && <Overview />}
+        {nav.tab === 'snapshot' && <Snapshot />}
         {nav.tab === 'matchups' && <Matchups />}
         {nav.tab === 'guide' && <Guide />}
         {nav.tab === 'nash' && <Nash />}
@@ -86,7 +89,7 @@ export default function App() {
       </main>
       <footer className="mt-12 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-5 text-xs text-muted">
         <span>Tournament data: Riftools · card catalog: dotgg · {m.source}</span>
-        <span>Conversion multiplier = Top-8 rate ÷ baseline Top-8 rate · Wilson 95% intervals · zero-sum Nash LP</span>
+        <span>Conversion multiplier = Top-8 rate ÷ baseline Top-8 rate · Wilson 95% intervals · win rates skip wins-only events · zero-sum Nash LP</span>
       </footer>
     </div>
   )
