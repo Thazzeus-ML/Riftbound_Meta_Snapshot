@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import time
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -79,8 +80,14 @@ def nash(
     min_legend_games: int = Query(30, ge=0),
     iterations: int = Query(200, ge=0, le=2000),
     seed: int = 7,
+    thin_cells: Literal["strength", "coin"] = "strength",
 ):
-    return analytics.nash(get_store(), f, legends or None, min_legend_games, top_n, iterations, seed)
+    return analytics.nash(get_store(), f, legends or None, min_legend_games, top_n, iterations, seed, thin_cells)
+
+
+@app.get("/api/legend-snapshot")
+def legend_snapshot(f: Filters = Depends(filters_dep)):
+    return analytics.legend_snapshot(get_store(), f)
 
 
 @app.get("/api/shift")

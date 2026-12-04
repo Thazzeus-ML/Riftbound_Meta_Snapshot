@@ -56,15 +56,31 @@ export function solveNash(P: number[][]): { x: number[]; value: number } {
 
 export type Cells = Map<string, [number, number]> // "a||b" -> [score_for_a, n]
 
-export function buildMatrix(legends: string[], cells: Cells, minGames: number): number[][] {
-  return legends.map((a, i) => legends.map((b, j) => {
+export const THIN_CELL_WEIGHT = 10 // pseudo-games the strength prior is worth in a thin cell
+
+/** Port of nash.strength_prior: log5 expectation from each legend's overall win rate
+ *  (shrunk toward 50% by 30 pseudo-games), used where a matchup has too few games. */
+export function strengthPrior(legends: string[], cells: Cells): number[][] {
+  const tot = new Map<string, [number, number]>()
+  for (const [k, [s, n]] of cells) { const a = k.split('||')[0]; const t = tot.get(a) ?? [0, 0]; t[0] += s; t[1] += n; tot.set(a, t) }
+  const r = legends.map((a) => { const t = tot.get(a) ?? [0, 0]; return (t[0] + 15) / (t[1] + 30) })
+  return legends.map((_, i) => legends.map((__, j) => {
     if (i === j) return 0.5
-    const [s, n] = cells.get(`${a}||${b}`) ?? [0, 0]
-    return n >= Math.max(minGames, 1) ? s / n : 0.5
+    const num = r[i] * (1 - r[j]), den = num + r[j] * (1 - r[i])
+    return den > 0 ? num / den : 0.5
   }))
 }
 
-export function bootstrap(legends: string[], cells: Cells, minGames: number, iterations: number, seed: number, threshold = 1e-3): number[][] {
+export function buildMatrix(legends: string[], cells: Cells, minGames: number, prior: number[][] | null = null): number[][] {
+  return legends.map((a, i) => legends.map((b, j) => {
+    if (i === j) return 0.5
+    const [s, n] = cells.get(`${a}||${b}`) ?? [0, 0]
+    if (n >= Math.max(minGames, 1)) return s / n
+    return prior ? (s + THIN_CELL_WEIGHT * prior[i][j]) / (n + THIN_CELL_WEIGHT) : 0.5
+  }))
+}
+
+export function bootstrap(legends: string[], cells: Cells, minGames: number, iterations: number, seed: number, threshold = 1e-3, base: number[][] | null = null): number[][] {
   const rand = rng(seed)
   const k = legends.length
   const pairs: [number, number, number, number][] = []
@@ -74,7 +90,7 @@ export function bootstrap(legends: string[], cells: Cells, minGames: number, ite
   }
   const out: number[][] = []
   for (let it = 0; it < iterations; it++) {
-    const P = Array.from({ length: k }, () => new Array(k).fill(0.5))
+    const P = base ? base.map((r) => [...r]) : Array.from({ length: k }, () => new Array(k).fill(0.5))
     for (const [i, j, n, p] of pairs) { const w = binomial(n, p, rand) / n; P[i][j] = w; P[j][i] = 1 - w }
     out.push(solveNash(P).x.map((v) => (v < threshold ? 0 : v)))
   }

@@ -210,6 +210,13 @@ def load(settings: config.Settings | None = None) -> DataStore:
     d = d.merge(t[["tournament_id", "event_name", "date", "era", "format_tag", "region", "player_count"]], on="tournament_id", how="left")
     for c in ("wins", "losses", "draws", "made_top_cut"):
         d[c] = pd.to_numeric(d[c], errors="coerce").fillna(0).astype(int)
+    # Some events (the China City Challenges) publish wins but never losses or draws.
+    # Their records would push every win rate up, so win-rate maths uses wr_* columns,
+    # which are zero for decks from wins-only events. The raw record stays for display.
+    ev = d.groupby("tournament_id")[["wins", "losses", "draws"]].transform("sum")
+    d["record_ok"] = ~((ev["wins"] > 0) & (ev["losses"] + ev["draws"] == 0))
+    for c in ("wins", "losses", "draws"):
+        d[f"wr_{c}"] = d[c].where(d["record_ok"], 0)
     d["final_rank"] = pd.to_numeric(d["final_rank"], errors="coerce")
     d["top8_cut"] = d["made_top_cut"] == 1
     d["top8_rank"] = d["top8_cut"] | (d["final_rank"] <= 8)

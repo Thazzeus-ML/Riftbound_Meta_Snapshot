@@ -14,7 +14,7 @@ function cmp(a: any, b: any, path: string, ignore: Set<string>, unordered: boole
   if (Array.isArray(a)) {
     if (!Array.isArray(b) || a.length !== b.length) return fail(path + '.length', a?.length, b?.length)
     if (unordered && a.length && typeof a[0] === 'object' && a[0] !== null) {
-      const key = (x: any) => JSON.stringify([x.legend ?? x.card ?? x.a, x.zone ?? x.b ?? x.bucket ?? x.domain_label])
+      const key = (x: any) => JSON.stringify([x.legend ?? x.card ?? x.a, x.zone ?? x.b ?? x.bucket ?? x.domain_label, x.legend !== undefined ? x.card ?? x.opponent : undefined])
       const bm = new Map(b.map((x: any) => [key(x), x]))
       a.forEach((x: any) => { const y = bm.get(key(x)); if (!y) fail(path + key(x), 'present', 'missing'); else cmp(x, y, path + key(x), ignore, unordered) })
     } else a.forEach((x, i) => cmp(x, b[i], `${path}[${i}]`, ignore, unordered))
@@ -35,7 +35,7 @@ const endpoints: [string, Record<string, any>, string[]?][] = [
   ['domain-leaders', { per_domain: 5 }], ['sideboard', {}, ['top_legends']], ['staples', { min_legends: 3 }, ['top_legends']],
   ['decks', { legend: 'Vex, Gloomist', sort: 'rank' }], ['decks', { card: 'Yi, Honed' }], ['decks', { card: 'Defy', top8_only: true, sort: 'wins' }],
   ['decks/2735', {}], ['matchup-guide', {}], ['matchup-guide', { legend: 'Diana, Scorn of the Moon', opponent: 'Rengar, Pridestalker' }],
-  ['matchup-guide', { legend: 'Nasus, Curator of the Sands', opponent: 'Vex, Gloomist' }], ['matchup-guide', { legend: 'Kennen, Heart of the Tempest' }], ['nash', { iterations: 0 }, ['nash_share', 'boot_mean', 'boot_std', 'p5', 'p95', 'inclusion', 'delta_vs_meta', 'status', 'value']],
+  ['matchup-guide', { legend: 'Nasus, Curator of the Sands', opponent: 'Vex, Gloomist' }], ['matchup-guide', { legend: 'Kennen, Heart of the Tempest' }], ['legend-snapshot', {}], ['nash', { iterations: 0, thin_cells: 'coin' }, ['nash_share', 'boot_mean', 'boot_std', 'p5', 'p95', 'inclusion', 'delta_vs_meta', 'status', 'value']], ['nash', { iterations: 0 }, ['nash_share', 'boot_mean', 'boot_std', 'p5', 'p95', 'inclusion', 'delta_vs_meta', 'status', 'value']],
 ]
 for (const fs of filterSets) for (const [ep, extra, ign] of endpoints) {
   const params = { ...fs, ...extra }

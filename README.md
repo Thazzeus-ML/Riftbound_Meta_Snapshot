@@ -139,3 +139,10 @@ API docs are at `http://127.0.0.1:8000/docs` while the server runs.
 ```bash
 cd backend && RIFTBOUND_DB=/path/to/riftbound_meta.db python -m pytest -q
 ```
+
+## Legend snapshot and data handling
+
+The **Legend snapshot** tab gives one card per legend with 20+ decklists: hidden gems and pitfall cards (with-vs-without win rate inside the legend, z-score badges), best and worst matchups (ranked by the Wilson interval), and the opposing Units, Spells and Gear that line up with its easiest and scariest matchups. Meta-wide panels list the top gems, pitfalls, lopsided matchups and the most feared and softest cards across the field.
+
+* **Wins-only events.** Some events (the China City Challenges) publish wins but no losses or draws. Decks from any event whose records sum to zero losses and zero draws still count for meta share, Top-8 conversion and card inclusion, but are left out of every win rate. The data audit lists them.
+* **Thin matchups in Nash.** Cells below the min-games filter now default to a log5 prior from each legend's overall win rate (shrunk by 30 pseudo-games), blended with their observed games at 10 pseudo-games. The Nash tab's "Thin matchups" toggle (`thin_cells=coin`) restores the old 50/50 behaviour.

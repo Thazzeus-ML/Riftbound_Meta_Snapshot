@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from app.nash import bootstrap, solve_nash
+from app.nash import bootstrap, build_matrix, solve_nash, strength_prior
 from app.roles import bf_rules, card_roles, clean_text
 from app.normalize import clean_display, norm_key
 from app.stats import tier, wilson
@@ -41,6 +41,19 @@ def test_bootstrap_shapes_and_sums():
     out = bootstrap(legs, cells, min_games=10, iterations=50, seed=1)
     assert out.shape == (50, 3)
     assert np.allclose(out.sum(axis=1), 1.0, atol=1e-2)
+
+
+def test_thin_cells_use_strength_prior():
+    legs = ["A", "B", "C"]
+    # A is strong overall; A vs C has only 2 games, below min_games
+    cells = {("A", "B"): (35, 50), ("B", "A"): (15, 50), ("B", "C"): (25, 50), ("C", "B"): (25, 50), ("A", "C"): (1, 2), ("C", "A"): (1, 2)}
+    prior = strength_prior(legs, cells)
+    assert np.allclose(prior + prior.T, 1.0)
+    assert prior[0, 2] > 0.5 > prior[2, 0]
+    P = build_matrix(legs, cells, 10, prior)
+    assert P[0, 1] == pytest.approx(0.7)  # enough games: observed rate is kept
+    assert 0.5 < P[0, 2] < prior[0, 2]  # thin cell: prior blended with the 1-1 record
+    assert build_matrix(legs, cells, 10)[0, 2] == 0.5  # no prior: coin flip as before
 
 
 @pytest.mark.parametrize("raw,expected", [
@@ -90,7 +103,8 @@ def test_real_data_smoke():
     from app.main import app
     with TestClient(app) as c:
         for url in ["/api/meta", "/api/legends", "/api/matchups", "/api/nash?iterations=20", "/api/shift", "/api/explorer",
-                    "/api/audit", "/api/sideboard", "/api/staples", "/api/decks?card=Yi,%20Honed", "/api/domain-leaders"]:
+                    "/api/audit", "/api/sideboard", "/api/staples", "/api/decks?card=Yi,%20Honed", "/api/domain-leaders",
+                    "/api/legend-snapshot", "/api/nash?iterations=5&thin_cells=coin"]:
             r = c.get(url)
             assert r.status_code == 200, url
         assert c.get("/api/decks?card=Yi,%20Honed").json()["total"] >= 1
@@ -112,3 +126,25 @@ def test_matchup_guide_smoke():
     for r in g["sideboard"]:
         if r["why"].startswith("Only hits"):
             assert r["fit"] in (0.0, 1.0)
+
+
+@pytest.mark.skipif(not DB or not Path(DB).exists(), reason="set RIFTBOUND_DB to run against real data")
+def test_wins_only_events_are_left_out_of_win_rates():
+    from app import analytics
+    from app.data import get_store
+    from app.filters import Filters
+
+    s = get_store()
+    d = s.decks
+    bad = d[~d["record_ok"]]
+    assert len(bad) and (bad.groupby("tournament_id")["losses"].sum() == 0).all()
+    assert (bad[["wr_wins", "wr_losses", "wr_draws"]].sum() == 0).all()
+    leg = analytics.legends_overview(s, Filters())["legends"]
+    assert all(r["wins"] <= r["losses"] * 3 + 50 for r in leg)  # no wins-only inflation
+    snap = analytics.legend_snapshot(s, Filters())
+    assert snap["notes"]["wins_only_decks"] == int((~analytics.filter_decks(s, Filters())["record_ok"]).sum())
+    for c in snap["legends"]:
+        assert c["lists"] >= snap["notes"]["min_lists"]
+        assert all(g["inclusion"] <= 0.5 and g["z"] >= 1 for g in c["gems"])
+        assert all(p["inclusion"] >= 0.4 and p["z"] <= -1 for p in c["pitfalls"])
+        assert not {b["legend"] for b in c["best"]} & {w["legend"] for w in c["worst"]}

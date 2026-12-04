@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { STATIC_MODE, useApi } from '../api/client'
-import type { NashResp, NashRow } from '../api/types'
+import type { NashResp, NashRow, ThinCells } from '../api/types'
 import { Chart } from '../components/Chart'
 import { DataTable, type Column } from '../components/DataTable'
-import { Empty, ErrorBox, LegendName, Loading, Panel, Slider } from '../components/ui'
+import { Empty, ErrorBox, LegendName, Loading, Panel, Segmented, Slider } from '../components/ui'
 import { errorBarSeries } from '../lib/charts'
 import { esc, pct, shortLegend, signed } from '../lib/format'
 import { useFilters } from '../lib/filters'
@@ -20,11 +20,12 @@ export function Nash() {
   const [minLegendGames, setMinLegendGames] = useState(30)
   const [iterations, setIterations] = useState(200)
   const [seed, setSeed] = useState(7)
+  const [thin, setThin] = useState<ThinCells>('strength')
   const [chosen, setChosen] = useState<string[] | null>(null) // null = auto (top N)
   const [draft, setDraft] = useState({ topN, minLegendGames, iterations })
   useEffect(() => { const t = setTimeout(() => { setTopN(draft.topN); setMinLegendGames(draft.minLegendGames); setIterations(draft.iterations) }, 300); return () => clearTimeout(t) }, [draft])
 
-  const { data, error, isLoading, isFetching } = useApi<NashResp>('nash', filters, { legends: chosen ?? [], top_n: topN, min_legend_games: minLegendGames, iterations, seed })
+  const { data, error, isLoading, isFetching } = useApi<NashResp>('nash', filters, { legends: chosen ?? [], top_n: topN, min_legend_games: minLegendGames, iterations, seed, thin_cells: thin })
   const rows = data?.legends ?? []
   const active = new Set(data?.matrix_legends ?? [])
 
@@ -85,11 +86,13 @@ export function Nash() {
 
   return (
     <div className="space-y-4">
-      <Panel title="Nash equilibrium solver" sub={`Symmetric zero-sum metagame over the active matchup matrix, solved with linear programming (${STATIC_MODE ? "in-browser simplex" : "SciPy HiGHS dual simplex"}). Cells below the min-games filter are treated as 50%.`}
+      <Panel title="Nash equilibrium solver" sub={`Symmetric zero-sum metagame over the active matchup matrix, solved with linear programming (${STATIC_MODE ? "in-browser simplex" : "SciPy HiGHS dual simplex"}). ${thin === 'strength' ? 'Cells below the min-games filter use each legend’s overall strength (log5), blended with the few games they have, so rarely played legends no longer win the equilibrium by default.' : 'Cells below the min-games filter are treated as 50%.'}`}
         right={<div className="flex flex-wrap items-end gap-4">
           <Slider label="Auto-pick top legends" value={draft.topN} min={3} max={40} onChange={(v) => setDraft({ ...draft, topN: v })} />
           <Slider label="Min legend games" value={draft.minLegendGames} min={0} max={300} step={10} onChange={(v) => setDraft({ ...draft, minLegendGames: v })} />
           <Slider label="Bootstrap resamples" value={draft.iterations} min={0} max={1000} step={50} onChange={(v) => setDraft({ ...draft, iterations: v })} />
+          <label className="flex flex-col gap-1.5"><span className="label">Thin matchups</span>
+            <Segmented value={thin} onChange={setThin} options={[{ value: 'strength', label: 'Strength prior' }, { value: 'coin', label: '50/50' }]} /></label>
           <button className="btn" onClick={() => setSeed(Math.floor(Math.random() * 1e6))}>New seed ({seed})</button>
         </div>}>
         {data.error ? <Empty>{data.error} Matchup aggregates exist only for: Set 5 Post-Ban.</Empty> : (

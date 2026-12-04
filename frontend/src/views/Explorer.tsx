@@ -203,6 +203,11 @@ function Audit() {
           <table className="w-full text-sm"><thead><tr><th className="th">Era</th><th className="th text-right">Tournaments</th><th className="th text-right">Decks</th><th className="th text-right">With lists</th><th className="th text-right">Banned lists</th></tr></thead>
             <tbody>{data.eras.map((e) => <tr key={e.era}><td className="td">{e.era}</td><td className="td text-right num">{e.tournaments}</td><td className="td text-right num">{e.decks}</td><td className="td text-right num">{e.with_lists}</td><td className="td text-right num">{e.banned_decks}</td></tr>)}</tbody></table>
         </Panel>
+        <Panel title="Events left out of win rates" sub="These events publish wins but no losses or draws, which would inflate every win rate. Their decks still count for meta share, Top-8 conversion and card inclusion." className="lg:col-span-2">
+          {!data.wins_only_events?.length ? <Empty>Every event reports full records.</Empty> :
+            <table className="w-full text-sm"><thead><tr><th className="th">Event</th><th className="th">Era</th><th className="th">Region</th><th className="th text-right">Decks</th><th className="th text-right">Wins listed</th></tr></thead>
+              <tbody>{data.wins_only_events.map((e) => <tr key={e.event_name}><td className="td">{e.event_name}</td><td className="td">{e.era}</td><td className="td">{e.region ?? '–'}</td><td className="td text-right num">{e.decks}</td><td className="td text-right num">{e.wins}</td></tr>)}</tbody></table>}
+        </Panel>
         <Panel title="Normalized / aliased names" sub="Raw scraped name → canonical catalog name">
           {data.renamed.length === 0 ? <Empty>All names matched exactly.</Empty> :
             <table className="w-full text-sm"><tbody>{data.renamed.map((r) => <tr key={r.raw_name}><td className="td">{r.raw_name}</td><td className="td">→ {r.canonical}</td><td className="td text-muted">{r.method}</td></tr>)}</tbody></table>}
