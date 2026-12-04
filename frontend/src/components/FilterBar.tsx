@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { BannedMode, Era, Meta, Top8Mode } from '../api/types'
 import { useFilters } from '../lib/filters'
+import { IconSearch } from './icons'
 import { Segmented, Slider } from './ui'
 
 function useDebounced<T>(value: T, ms: number, commit: (v: T) => void) {
@@ -12,7 +13,7 @@ function useDebounced<T>(value: T, ms: number, commit: (v: T) => void) {
 }
 
 export function FilterBar({ meta }: { meta: Meta }) {
-  const { filters, setFilters, go } = useFilters()
+  const { filters, setFilters } = useFilters()
   const [minDecks, setMinDecks] = useState(filters.min_decks)
   const [minGames, setMinGames] = useState(filters.min_games)
   useDebounced(minDecks, 250, (v) => v !== filters.min_decks && setFilters({ min_decks: v }))
@@ -20,8 +21,8 @@ export function FilterBar({ meta }: { meta: Meta }) {
   const [showBans, setShowBans] = useState(false)
 
   return (
-    <div className="flex flex-wrap items-end gap-x-5 gap-y-3">
-      <div className="flex flex-col gap-1">
+    <div className="panel flex flex-wrap items-end gap-x-5 gap-y-4 py-4">
+      <div className="flex flex-col gap-1.5">
         <span className="label">Format / ban window</span>
         <Segmented<Era> value={filters.era} onChange={(era) => setFilters({ era })} options={[
           { value: 'post', label: 'Set 5 Post-Ban' }, { value: 'pre', label: 'Set 5 Pre-Ban' },
@@ -48,21 +49,23 @@ export function FilterBar({ meta }: { meta: Meta }) {
           </div>
         </div>
       )}
+      <div className="hidden h-10 w-px bg-white/[0.07] lg:block" />
       <Slider label="Min decks per legend/card" value={minDecks} min={1} max={100} onChange={setMinDecks} />
       <Slider label="Min games per matchup cell" value={minGames} min={0} max={60} onChange={setMinGames} />
-      <div className="flex flex-col gap-1">
+      <div className="hidden h-10 w-px bg-white/[0.07] lg:block" />
+      <div className="flex flex-col gap-1.5">
         <span className="label">Top-8 definition</span>
         <Segmented<Top8Mode> value={filters.top8} onChange={(top8) => setFilters({ top8 })} options={[
           { value: 'cut', label: 'made_top_cut' }, { value: 'cut_or_rank', label: 'cut OR rank ≤ 8' },
         ]} />
       </div>
-      <div className="relative flex flex-col gap-1">
+      <div className="relative flex flex-col gap-1.5">
         <span className="label">Nov 23 bans <button className="ml-1 text-accent hover:underline" onClick={() => setShowBans((s) => !s)}>{showBans ? 'hide' : 'list'}</button></span>
         <Segmented<BannedMode> value={filters.banned} onChange={(banned) => setFilters({ banned })} options={[
           { value: 'include', label: 'Include' }, { value: 'flag', label: 'Flag' }, { value: 'exclude', label: 'Exclude' },
         ]} />
         {showBans && (
-          <div className="absolute left-0 top-full z-30 mt-2 w-72 rounded-lg border border-white/10 bg-raised p-3 text-xs shadow-xl">
+          <div className="absolute left-0 top-full z-30 mt-2 w-72 rounded-xl border border-white/10 bg-raised/95 p-4 text-xs shadow-2xl backdrop-blur">
             <div className="label mb-1">Banned cards</div>
             <ul className="mb-2 list-disc pl-4">{meta.banned_cards.map((c) => <li key={c}>{c}</li>)}</ul>
             <div className="label mb-1">Banned battlefields</div>
@@ -71,16 +74,23 @@ export function FilterBar({ meta }: { meta: Meta }) {
           </div>
         )}
       </div>
-      <label className="flex items-center gap-2 pb-1 text-sm">
-        <input type="checkbox" className="accent-accent" checked={filters.normalize} onChange={(e) => setFilters({ normalize: e.target.checked })} />
-        Canonical card names
-      </label>
-      <CardLookup meta={meta} onPick={(card) => go({ tab: 'decks', card })} />
+      <div className="flex flex-col gap-1.5">
+        <span className="label">Card names</span>
+        <label className="flex h-[30px] cursor-pointer items-center gap-2 text-xs text-muted hover:text-ink" title="Merge punctuation / alias variants (e.g. “Yi, Honed”) into one canonical card name">
+          <span className={`relative h-4 w-7 rounded-full transition-colors ${filters.normalize ? 'bg-accent' : 'bg-white/15'}`}>
+            <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow transition-all ${filters.normalize ? 'left-[14px]' : 'left-0.5'}`} />
+          </span>
+          <input type="checkbox" className="sr-only" checked={filters.normalize} onChange={(e) => setFilters({ normalize: e.target.checked })} />
+          {filters.normalize ? 'Canonical' : 'Raw scraped'}
+        </label>
+      </div>
     </div>
   )
 }
 
-function CardLookup({ meta, onPick }: { meta: Meta; onPick: (c: string) => void }) {
+export function CardLookup({ meta }: { meta: Meta }) {
+  const { go } = useFilters()
+  const onPick = (card: string) => go({ tab: 'decks', card })
   const [q, setQ] = useState('')
   const { filters } = useFilters()
   const hits = useMemo(() => {
@@ -92,11 +102,13 @@ function CardLookup({ meta, onPick }: { meta: Meta; onPick: (c: string) => void 
       .slice(0, 12)
   }, [q, meta.card_names, filters.normalize])
   return (
-    <div className="relative flex flex-col gap-1">
-      <span className="label">Card lookup</span>
-      <input className="ctl w-56" placeholder='e.g. "Yi, Honed"' value={q} onChange={(e) => setQ(e.target.value)} />
+    <div className="relative">
+      <div className="relative">
+        <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted"><IconSearch /></span>
+        <input className="ctl w-72 pl-8" placeholder='Look up a card, e.g. "Yi, Honed"' value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
       {hits.length > 0 && (
-        <div className="absolute right-0 top-full z-30 mt-1 w-80 rounded-lg border border-white/10 bg-raised py-1 text-xs shadow-xl">
+        <div className="absolute right-0 top-full z-30 mt-1 w-80 overflow-hidden rounded-xl border border-white/10 bg-raised/95 py-1 text-xs shadow-2xl backdrop-blur">
           {hits.map((h) => (
             <button key={h.raw_name} className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left hover:bg-white/10"
               onClick={() => { onPick(filters.normalize ? h.canonical : h.raw_name); setQ('') }}>

@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
+import { IconSearch } from './icons'
 
 export interface Column<T> {
   key: string
@@ -41,17 +42,22 @@ export function DataTable<T>({ rows, columns, initialSort, search, onRowClick, p
   return (
     <div>
       <div className="mb-2 flex items-center justify-between gap-2">
-        {search ? <input className="ctl w-64" placeholder="Search…" value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }} /> : <span />}
-        <span className="text-xs text-muted num">{sorted.length} rows</span>
+        {search ? (
+          <div className="relative">
+            <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted"><IconSearch /></span>
+            <input className="ctl w-64 pl-8" placeholder="Search…" value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }} />
+          </div>
+        ) : <span />}
+        <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[11px] font-medium text-muted num">{sorted.length} rows</span>
       </div>
-      <div className="overflow-auto" style={maxHeight ? { maxHeight } : undefined}>
+      <div className="overflow-auto rounded-xl border border-white/[0.06] bg-black/10" style={maxHeight ? { maxHeight } : undefined}>
         <table className="w-full border-collapse text-sm">
-          <thead className="sticky top-0 bg-surface">
+          <thead className="sticky top-0 z-10 bg-[#161920]/95 backdrop-blur">
             <tr>
               {columns.map((c) => (
                 <th key={c.key} title={c.title} className={`th cursor-pointer hover:text-ink ${c.align === 'right' ? 'text-right' : ''}`}
                   onClick={() => setSort((s) => ({ key: c.key, desc: s.key === c.key ? !s.desc : true }))}>
-                  {c.label}{sort.key === c.key ? (sort.desc ? ' ↓' : ' ↑') : ''}
+                  {c.label}{sort.key === c.key ? <span className="text-accent">{sort.desc ? ' ↓' : ' ↑'}</span> : ''}
                 </th>
               ))}
             </tr>
@@ -59,7 +65,7 @@ export function DataTable<T>({ rows, columns, initialSort, search, onRowClick, p
           <tbody>
             {slice.map((r) => (
               <tr key={rowKey(r)} onClick={onRowClick ? () => onRowClick(r) : undefined}
-                className={`${onRowClick ? 'cursor-pointer' : ''} hover:bg-white/5 ${highlight?.(r) ? 'bg-accent/10' : ''}`}>
+                className={`${onRowClick ? 'cursor-pointer' : ''} transition-colors hover:bg-accent/[0.06] ${highlight?.(r) ? 'bg-bad/10' : ''}`}>
                 {columns.map((c) => (
                   <td key={c.key} className={`td ${c.align === 'right' ? 'text-right num' : ''}`}>{c.render ? c.render(r) : String(getVal(c, r) ?? '–')}</td>
                 ))}
@@ -71,7 +77,7 @@ export function DataTable<T>({ rows, columns, initialSort, search, onRowClick, p
       {pages > 1 && (
         <div className="mt-2 flex items-center justify-end gap-2 text-xs text-muted">
           <button className="btn" disabled={p === 0} onClick={() => setPage(p - 1)}>Prev</button>
-          <span className="num">{p + 1} / {pages}</span>
+          <span className="num rounded-md bg-white/[0.05] px-2 py-1">{p + 1} / {pages}</span>
           <button className="btn" disabled={p >= pages - 1} onClick={() => setPage(p + 1)}>Next</button>
         </div>
       )}

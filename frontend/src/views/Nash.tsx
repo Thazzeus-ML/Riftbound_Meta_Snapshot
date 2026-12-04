@@ -3,7 +3,7 @@ import { STATIC_MODE, useApi } from '../api/client'
 import type { NashResp, NashRow } from '../api/types'
 import { Chart } from '../components/Chart'
 import { DataTable, type Column } from '../components/DataTable'
-import { Empty, ErrorBox, Loading, Panel, Slider } from '../components/ui'
+import { Empty, ErrorBox, LegendName, Loading, Panel, Slider } from '../components/ui'
 import { errorBarSeries } from '../lib/charts'
 import { esc, pct, shortLegend, signed } from '../lib/format'
 import { useFilters } from '../lib/filters'
@@ -67,7 +67,7 @@ export function Nash() {
   if (isLoading || !data) return <Loading what="Nash equilibrium" />
 
   const cols: Column<NashRow>[] = [
-    { key: 'legend', label: 'Legend', render: (r) => <span className="font-medium">{r.legend}{WATCH.includes(r.legend) && <span className="ml-1 text-warn" title="Watchlist legend">★</span>}</span> },
+    { key: 'legend', label: 'Legend', render: (r) => <span className="inline-flex items-center gap-1"><LegendName legend={r.legend} />{WATCH.includes(r.legend) && <span className="ml-1 text-gold" title="Watchlist legend">★</span>}</span> },
     { key: 'status', label: 'Status', render: (r) => { const [i, c] = STATUS_ICON[r.status] ?? ['·', C.muted]; return <span className="inline-flex items-center gap-1 text-xs"><span style={{ color: c }}>{i}</span>{r.status}</span> } },
     { key: 'nash_share', label: 'Point Nash', align: 'right', render: (r) => pct(r.nash_share) },
     { key: 'boot_mean', label: 'Boot mean', align: 'right', render: (r) => pct(r.boot_mean) },
@@ -98,7 +98,7 @@ export function Nash() {
               <span className="label mr-1">Legends in matrix{chosen ? ' (manual)' : ' (auto)'}:</span>
               {(data.candidates ?? []).slice(0, 40).map((c) => (
                 <button key={c.legend} onClick={() => toggle(c.legend)} title={`${c.games} matchup games`}
-                  className={`rounded-full border px-2 py-0.5 text-xs ${active.has(c.legend) ? 'border-accent/60 bg-accent/20 text-ink' : 'border-white/10 text-muted hover:text-ink'}`}>
+                  className={`chip ${active.has(c.legend) ? 'chip-on' : 'chip-off'}`}>
                   {shortLegend(c.legend)} <span className="num text-muted">{c.games}</span>
                 </button>
               ))}
