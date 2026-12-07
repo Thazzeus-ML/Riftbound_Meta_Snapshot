@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Riftbound Sandbox (local)</title>
+<link rel="icon" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/common.css">
+<link rel="stylesheet" href="assets/play.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><img src="assets/favicon.svg" alt=""><span><span class="gold-text">Riftbound</span> Deck Lab</span></div>
+  <nav class="nav"><a href="deckbuilder.html" id="nav-builder">Deckbuilder</a><a class="on" href="sandbox.html">Sandbox</a></nav>
+  <div class="spacer"></div>
+  <span id="deck-title" class="muted"></span>
+  <button class="btn primary" id="btn-newgame">New game</button>
+</header>
+<main class="table" id="table">
+  <div class="board">
+    <div class="bfs" id="bfs"></div>
+    <div class="mid">
+      <div class="side-zones">
+        <div class="zone small-zone" data-zone="legend"><div class="zl">Legend</div><div class="zc" id="z-legend"></div></div>
+        <div class="zone small-zone" data-zone="champ"><div class="zl">Champion zone</div><div class="zc" id="z-champ"></div></div>
+      </div>
+      <div class="zone base" data-zone="base"><div class="zl">Base <span class="muted" id="base-info"></span></div><div class="zc" id="z-base"></div></div>
+    </div>
+    <div class="lower">
+      <div class="zone runes" data-zone="runes"><div class="zl">Runes in play <span id="rune-info" class="muted"></span>
+        <button class="btn sm" id="btn-ready-runes">Ready all</button></div><div class="zc" id="z-runes"></div></div>
+      <div class="piles" id="piles"></div>
+    </div>
+    <div class="zone hand" data-zone="hand"><div class="zl">Hand <span id="hand-info" class="muted"></span> <span id="mull-bar"></span></div><div class="zc" id="z-hand"></div></div>
+  </div>
+  <aside class="sidebar">
+    <div class="panel">
+      <div class="turn-row"><div><div class="label">Turn</div><div class="big num" id="turn">–</div></div>
+        <div><div class="label">You</div><div class="pts"><button class="btn icon sm" data-pts="me:-1">−</button><b class="big num" id="pts-me">0</b><button class="btn icon sm" data-pts="me:1">+</button></div></div>
+        <div><div class="label">Opponent</div><div class="pts"><button class="btn icon sm" data-pts="opp:-1">−</button><b class="big num" id="pts-opp">0</b><button class="btn icon sm" data-pts="opp:1">+</button></div></div></div>
+      <div class="small muted" id="goal">First to 8 points wins.</div>
+      <button class="btn gold" id="btn-next" style="width:100%;margin-top:10px">Start next turn  (N)</button>
+      <div class="small muted" style="margin-top:4px">Readies everything, scores battlefields you hold, channels 2 runes (3 on the second player’s first turn) and draws 1.</div>
+      <label class="small"><input type="checkbox" id="auto-hold" checked> Score held battlefields automatically</label>
+    </div>
+    <div class="panel actions">
+      <button class="btn" id="btn-draw">Draw (D)</button>
+      <button class="btn" id="btn-channel">Channel rune (C)</button>
+      <button class="btn" id="btn-peek">Look at top…</button>
+      <button class="btn" id="btn-search">Search deck</button>
+      <button class="btn" id="btn-shuffle">Shuffle deck</button>
+      <button class="btn" id="btn-token">Create token</button>
+      <button class="btn" id="btn-endturn">End-of-turn cleanup</button>
+      <button class="btn" id="btn-undo">Undo (Z)</button>
+      <label class="small" style="grid-column:1/-1"><input type="checkbox" id="images"> Card images</label>
+    </div>
+    <div class="panel log-panel"><div class="panel-title">Log</div><ol class="log" id="log"></ol></div>
+    <div class="panel small muted help">
+      Drag cards between zones, or click a card for its actions. Double-click a card in play to exhaust or ready it; double-click a card in hand to play it (spells are cast straight to the trash).
+      Keys: <b>D</b> draw · <b>C</b> channel · <b>N</b> next turn · <b>Z</b> undo.
+    </div>
+  </aside>
+</main>
+<div id="menu" class="menu hidden"></div>
+<script src="data/rb-data.js"></script>
+<script src="assets/common.js"></script>
+<script src="assets/play.js"></script>
+</body>
+</html>

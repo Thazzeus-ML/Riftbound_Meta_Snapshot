@@ -31,6 +31,10 @@ A local, dark-mode meta-analysis app over your scraper output (`riftbound_meta.d
 * **Backend:** Python 3.10+ · FastAPI · pandas · SciPy (HiGHS LP). Loads the data once at startup, read-only, into typed in-memory frames, so every filter change is an in-memory query (typically 10–150 ms; the Nash bootstrap is ~0.5 s per 200 resamples).
 * **Frontend:** React 19 · TypeScript · Vite · Tailwind · ECharts · TanStack Query. `run.sh` builds it on first run (needs Node 18+).
 
+## Local deckbuilder and sandbox
+
+`sandbox/` has two static pages that run from disk with no server: a **deckbuilder** with a live Riftbound rules check and a **goldfish sandbox** to playtest saved decks. Open `sandbox/deckbuilder.html` in a browser. They are not part of the GitHub Pages site. See [`sandbox/README.md`](sandbox/README.md).
+
 ## Local quick start
 
 ```bash
