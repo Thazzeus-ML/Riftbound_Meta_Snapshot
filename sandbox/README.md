@@ -6,7 +6,7 @@ open `deckbuilder.html` (or `index.html`) straight from disk in Chrome, Edge or 
 | Page | What it does |
 |---|---|
 | `deckbuilder.html` | Search the card pool, build a deck, see a live rules check, energy curve and sample hands. Import a list as text or JSON, copy any post-ban Top-8 list from the meta database, export to text or JSON. |
-| `sandbox.html` | Goldfish a saved deck: shuffle, draw 4, mulligan up to 2, then play turns (ready, score held battlefields, channel 2 runes or 3 for the second player’s first turn, draw 1). Drag cards between zones or click them for actions; track damage, might changes, buffs, facedown cards, tokens, points and runes; undo anything. The game survives a page refresh. |
+| `sandbox.html` | Playtest a saved deck, either solo (goldfish) or **against a second deck**, either one of your saved decks or a tournament Top-8 list. Against a deck you play both sides on one screen: each player has a hand, base, runes, piles and points, and both share the two battlefields. Setup shuffles, draws 4 and lets each player mulligan up to 2. Each turn readies everything, scores held battlefields, channels 2 runes (3 on the second player’s first turn) and draws 1. **Pass turn** switches players. Drag cards between zones or click them for actions, track damage, might changes, buffs, facedown cards, tokens and control changes, hide the opponent’s hand if you like, and undo anything. The game survives a page refresh. |
 
 Decks are saved in the browser’s `localStorage`, so the sandbox sees every deck the builder saves (same browser, same folder).
 If a browser keeps storage separate for each file (some do for `file://` pages), serve the folder instead:
