@@ -59,3 +59,20 @@
 .viewer .item .row { gap: 3px; justify-content: center; max-width: 140px; }
 .setup-grid { display: grid; grid-template-columns: 140px 1fr; gap: 10px 14px; align-items: center; }
 @media (max-width: 1200px) { .table { grid-template-columns: 1fr; } .sidebar { position: static; } .bfs { grid-template-columns: 1fr; } }
+.area { display: grid; gap: 10px; }
+.area.opp { border: 1px solid rgba(220,60,61,.25); border-radius: 14px; padding: 8px; background: rgba(220,60,61,.03); }
+.area.opp .card { --card-w: 70px; }
+.area.opp .hand .card { --card-w: 70px; }
+.area.opp .hand .card:hover { transform: none; }
+.area.opp .base, .area.opp .zone { min-height: 0; }
+.area.acting-on { box-shadow: 0 0 0 2px rgba(242,184,75,.55); border-radius: 14px; }
+.area-head { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 13px; }
+.area-head .turnflag { color: var(--gold); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+.bf .sides { display: grid; gap: 6px; }
+.bf .side { border-radius: 8px; padding: 4px 6px; min-height: 60px; }
+.bf .side.s1 { background: rgba(220,60,61,.06); }
+.bf .side.s0 { background: rgba(51,140,237,.06); }
+.bf .side .card { --card-w: 72px; }
+.acting { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.acting .btn.on { border-color: rgba(242,184,75,.6); background: rgba(242,184,75,.16); }
+.who { font-size: 11px; color: var(--muted); }
