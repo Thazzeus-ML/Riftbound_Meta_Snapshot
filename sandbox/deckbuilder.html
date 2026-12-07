@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Riftbound Deckbuilder (local)</title>
+<link rel="icon" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/common.css">
+<link rel="stylesheet" href="assets/builder.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><img src="assets/favicon.svg" alt=""><span><span class="gold-text">Riftbound</span> Deck Lab</span></div>
+  <nav class="nav"><a class="on" href="deckbuilder.html">Deckbuilder</a><a href="sandbox.html" id="nav-sandbox">Sandbox</a></nav>
+  <div class="spacer"></div>
+  <select id="deck-select" class="ctl" title="Saved decks"></select>
+  <button class="btn" id="btn-new">New</button>
+  <button class="btn" id="btn-dup">Duplicate</button>
+  <button class="btn" id="btn-meta">Meta decks</button>
+  <button class="btn" id="btn-import">Import</button>
+  <button class="btn" id="btn-export">Export</button>
+  <button class="btn danger" id="btn-delete">Delete</button>
+  <button class="btn gold" id="btn-play">Play in sandbox ▸</button>
+</header>
+<main class="builder">
+  <section class="catalog panel">
+    <div class="filters">
+      <input id="q" class="ctl" type="search" placeholder="Search name, text or tag…  ( / )">
+      <div class="row" id="type-chips"></div>
+      <div class="row" id="dom-chips"></div>
+      <div class="row">
+        <label class="small"><input type="checkbox" id="legal-only" checked> Only cards my legend can use</label>
+        <label class="small"><input type="checkbox" id="hide-banned" checked> Hide banned</label>
+        <select id="cost" class="ctl small"><option value="">Any cost</option></select>
+        <select id="set" class="ctl small"><option value="">All sets</option></select>
+        <select id="sort" class="ctl small"><option value="cost">Sort: cost</option><option value="name">Sort: name</option><option value="might">Sort: might</option></select>
+        <label class="small"><input type="checkbox" id="images"> Card images</label>
+      </div>
+      <div class="small muted" id="hint"></div>
+    </div>
+    <div id="grid" class="grid"></div>
+  </section>
+  <aside class="deck panel" id="deck"></aside>
+</main>
+<script src="data/rb-data.js"></script>
+<script src="assets/common.js"></script>
+<script src="assets/builder.js"></script>
+</body>
+</html>
