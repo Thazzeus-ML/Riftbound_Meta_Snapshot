@@ -1,6 +1,6 @@
 import re
 # (tag, family, regex on reminder-stripped text). Keyword tags match the bracketed keyword.
-KW = lambda k: rf"\[{k}(?: \d+)?\]"
+KW = lambda k: rf"\[{k}(?: \d+)?\]|(?:^|\| ){k}(?: \d+)?(?= \||$)"  # some printings drop the brackets
 RULES = [
  # --- timing / speed
  ("Reaction", "keyword", KW("Reaction")),
